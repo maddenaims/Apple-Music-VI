@@ -168,7 +168,7 @@ fn run() {
     let lufs = toml_num(&toml, "apple_music_lufs").filter(|v| (-30.0..=-5.0).contains(v)).unwrap_or(-16.0);
     let loud = crate::loud::Loud::new(false, lufs);
     crate::loud::enable_live(lufs);
-    let trim = toml_num(&toml, "apple_music_trim_db").filter(|v| (-60.0..=6.0).contains(v)).unwrap_or(0.0);
+    let trim = toml_num(&toml, "apple_music_trim_db").filter(|v| (-60.0..=14.0).contains(v)).unwrap_or(0.0);
     crate::exterior::set_trim(trim as f32);
     let mut l = Link { vol: crate::inject::SpotifyVolume::new(), last_stats: Instant::now(), left_at: None, last_want: false,
                        last_playing: false, mgr: None, next_mgr_try: Instant::now(), ours_playing: false, last_state: String::new(),

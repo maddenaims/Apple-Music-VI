@@ -27,6 +27,8 @@ Do not make new `before-*` folders or differently named ZIPs: git has the histor
 ## Easy to get wrong
 
 - Activating a song row in Apple Music only selects it. Playing needs the row's More menu and its `Play "title"` item. The same menu has Delete from Library: match the exact item.
+- The headphones' radio object exists even when they are not worn. `tune.rs` asks the game whether they are (`WORN`); do not go back to asking whether their radio already plays, or Play is refused.
+- The volume scale (10..100% = -30..+14 dB) is in three places: `exterior.rs`, `save_volume_toml` in `apple.rs` and the limit in `link.rs`.
 - Dates for "Sort: Date Added" come from the Date Added column of Songs in Apple Music. The player has to have it on; the mod cannot turn it on.
 - Delete from Library opens a confirmation in Apple Music. The helper must answer it and see it close before it reports success.
 - Game addresses in `tune.rs`, `game.rs`, `icon.rs` and `padhold.rs` are for game image `b99f876b74d4a77f` (1.0.2.1) only. Keep the checks that refuse anything else.

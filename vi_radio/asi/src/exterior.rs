@@ -12,7 +12,9 @@ pub fn set_trim(db: f32) {
     ));
 }
 
-/// Query or set live radio volume (0..=100%). 0% = mute (-60 dB), 10..100% = -30..+6 dB (85% = 0 dB).
+/// Decibels per percent: 10..100% = -30..+14 dB. `save_volume_toml` in the phone app has the same scale.
+const STEP: f32 = 44.0 / 90.0;
+/// Query or set live radio volume (0..=100%). 0% = mute (-60 dB).
 #[no_mangle]
 pub unsafe extern "system" fn vi_apple_volume(p: *const u64) -> u32 {
     if !p.is_null() {
@@ -20,7 +22,7 @@ pub unsafe extern "system" fn vi_apple_volume(p: *const u64) -> u32 {
         let db = if pct <= 0.0 {
             -60.0
         } else {
-            -30.0 + (pct - 10.0).max(0.0) * 0.4
+            -30.0 + (pct - 10.0).max(0.0) * STEP
         };
         TRIM.store(db.to_bits(), Relaxed);
     }
@@ -28,7 +30,7 @@ pub unsafe extern "system" fn vi_apple_volume(p: *const u64) -> u32 {
     if db <= -55.0 {
         0
     } else {
-        ((db + 30.0) / 0.4 + 10.0).clamp(5.0, 100.0).round() as u32
+        ((db + 30.0) / STEP + 10.0).clamp(5.0, 100.0).round() as u32
     }
 }
 
@@ -148,6 +150,14 @@ mod tests {
         assert!(direction([0., 3., 0., 90.]).1 > 0.99);
         assert!(gains(15., p).1 < r * 0.4);
         assert_eq!(gains(32., p), (0., 0.));
+    }
+    #[test]
+    fn every_volume_reads_back_as_set() {
+        for v in (10..=100u64).chain([0]) {
+            assert_eq!(unsafe { vi_apple_volume(&v) } as u64, v);
+        }
+        unsafe { vi_apple_volume(&100) };
+        assert!((trim() - 14.0).abs() < 0.01);
     }
     #[test]
     fn glass_filters_treble_and_cabin_recovers() {

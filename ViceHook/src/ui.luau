@@ -788,7 +788,7 @@ on("apple:art", function(p) art[p.key] = p.file end)
 -- Check the live receiver even if a parked car can still be heard.
 local function request_audio(): string
     local result = tune(true)
-    if result == 0 then say("Get in a car or turn on headphones")
+    if result == 0 then say("Get in a car or put on headphones")
     elseif result == 2 then say("Apple Music radio unavailable") end
     if result == 3 then return "active" end
     if result == 1 then return "tuning" end
@@ -1151,7 +1151,7 @@ local function handle_player(up, down, left, right, ok)
     end
     if not ok then return end
     if focus == VOL then
-        step_volume(if (st.volume or 85) == 0 then 85 else -100)
+        step_volume(if (st.volume or 70) == 0 then 70 else -100)
     elseif focus == MORE then
         if st.apple and st.title ~= "" then open_sheet(st.title, st.artist or "", "station") else say("Nothing playing") end
     elseif focus == STAR then

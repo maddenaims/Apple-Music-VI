@@ -246,7 +246,7 @@ pub fn save_volume_toml(pct: u32) {
     let db = if pct == 0 {
         -60.0
     } else {
-        -30.0 + (pct.saturating_sub(10) as f32) * 0.4
+        -30.0 + (pct.saturating_sub(10) as f32) * 44.0 / 90.0
     };
     let path = scripts_dir().join("vi_radio.toml");
     let text = std::fs::read_to_string(&path).unwrap_or_default();

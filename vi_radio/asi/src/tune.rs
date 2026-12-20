@@ -8,8 +8,11 @@ use std::sync::atomic::Ordering;
 
 const CTOR: usize = 0x14e4890; // (request) : defaults
 const APPLY: usize = 0x14e4fc0; // (emitter, request)
-const PLAYER: usize = 0x643db0; // (radio object, 1) -> the headphones while they play, else the player's vehicle radio
 const EARS: usize = 0x643e00; // (id, pointer at radio object +0xfa0/+0xfa8) -> the player's headphones
+const WORN: usize = 0xfcdef0; // (the headphones' ped, emitter +0x3f0) -> the ped wears an item tagged "headphones" (hash 0xbcc9a791);
+                               // the game mutes its radio when not
+const EM_PED: usize = 0x3f0;
+const EM_POWERED: usize = 0x3d7; // u8
 const O_PLAYER_ID: usize = 0xfa0;
 const O_PLAYER_REF: usize = 0xfa8;
 const RQ_POWER: usize = 0x20; // u32 x 2: 1 = on, 2 = off
@@ -19,29 +22,29 @@ const BY_PLAYER: u32 = 4;
 
 const CTOR_CODE: [u8; 16] = [0xc5, 0xf8, 0x28, 0x0d, 0x98, 0x73, 0xc7, 0x04, 0xc5, 0xf8, 0x57, 0xc0, 0x48, 0xc7, 0x41, 0x20];
 const APPLY_CODE: [u8; 16] = [0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x81, 0xec, 0x08];
-const PLAYER_CODE: [u8; 16] = [0x56, 0x53, 0x48, 0x83, 0xec, 0x28, 0x48, 0x89, 0xce, 0x89, 0xd3, 0x8b, 0x89, 0xa0, 0x0f, 0x00];
 const EARS_CODE: [u8; 16] = [0x4c, 0x8b, 0x05, 0x31, 0x30, 0x51, 0x0a, 0xe9, 0x84, 0xe8, 0xd0, 0x04, 0xcc, 0xcc, 0xcc, 0xcc];
+const WORN_CODE: [u8; 16] = [0x56, 0x48, 0x83, 0xec, 0x20, 0x81, 0xf9, 0xff, 0xff, 0x01, 0x00, 0x74, 0x6a, 0x48, 0x8b, 0x15];
 const CODE: [(usize, [u8; 16]); 4] = [
     (CTOR, CTOR_CODE),
     (APPLY, APPLY_CODE),
-    (PLAYER, PLAYER_CODE),
     (EARS, EARS_CODE),
+    (WORN, WORN_CODE),
 ];
 
 #[repr(C, align(32))]
 struct Request([u8; 0x80]);
 
 unsafe fn emitter(image: usize, r: usize) -> (usize, &'static str) {
-    let player: unsafe extern "system" fn(usize, u32) -> usize = std::mem::transmute(image + PLAYER);
     if rq(r + O_PLAYER_VEH) != 0 {
         return (player_emitter(image, r), "the car radio");
     }
-    // EARS exists even when the player has put them away. Never power it up from the phone.
-    let active = player(r, 1);
-    if active == 0 || !radio_on(r) { return (0, "no active receiver"); }
     let ears: unsafe extern "system" fn(u32, usize) -> usize = std::mem::transmute(image + EARS);
     let headset = ears(rd(r + O_PLAYER_ID), rq(r + O_PLAYER_REF));
-    (if active == headset { active } else { 0 }, "the headphones")
+    // It exists even when the player has put them away: only headphones that are worn, or already play, count.
+    if headset == 0 { return (0, "no headphones"); }
+    let worn: unsafe extern "system" fn(u32) -> u8 = std::mem::transmute(image + WORN);
+    let ok = worn(rd(headset + EM_PED)) != 0 || rb(headset + EM_POWERED) != 0;
+    (if ok { headset } else { 0 }, "the headphones")
 }
 
 /// `on` points at 1 (our station on) or 0 (radio off). 1 = done, 0 = no radio here, 2 = unsupported, 3 = already playing our station.
