@@ -100,6 +100,8 @@ Write-Host ("Folder and GitHub: " + $(if ($dirty -eq 0 -and $n.Ours -eq 0 -and $
 if (-not $Mods) { Write-Host 'Installed mod: none found beside this folder'; return }
 $other = @($parts | Where-Object { (Get-Hash $_.From) -ne (Get-Hash (Join-Path $Mods $_.To)) })
 Write-Host ("Last build and installed mod: " + $(if ($other.Count -eq 0) { 'the same' } else { 'different: ' + (($other | ForEach-Object { $_.To }) -join ', ') }))
-$src = Get-ChildItem ViceHook\src, vi_radio\asi\src, ViceHook\LibraryReader.cs, ViceHook\Cargo.lock, vi_radio\asi\Cargo.lock -Recurse -File | Sort-Object LastWriteTime | Select-Object -Last 1
-$built = Get-Item $parts[0].From, $parts[1].From -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -First 1
-if (-not $built -or $src.LastWriteTime -gt $built.LastWriteTime) { Write-Host "The source may be newer than the last build ($($src.Name)). Run .\sync.ps1 -Build" }
+foreach ($c in @(@('ViceHook\src', $parts[0].From), @('vi_radio\asi\src', $parts[1].From), @('ViceHook\LibraryReader.cs', $parts[2].From))) {
+    $new = Get-ChildItem $c[0] -Recurse -File | Sort-Object LastWriteTime | Select-Object -Last 1
+    $made = Get-Item $c[1] -ErrorAction SilentlyContinue
+    if (-not $made -or $new.LastWriteTime -gt $made.LastWriteTime) { Write-Host "$($new.Name) is newer than the last build. Run .\sync.ps1 -Build" }
+}
