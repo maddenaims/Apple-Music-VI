@@ -1210,6 +1210,17 @@ end
 
 day=false -- set by the .asi from the game's clock
 back_held=false -- set by the .asi for the frame in which back has been down long enough
+wheel_volume=nil -- set by the .asi while the right stick changes the volume in the radio wheel
+local volume_until=0
+local function draw_volume()
+    unit=1
+    rect(760,64,400,76,{0.07,0.07,0.07,0.94},24)
+    text(790,74,"Apple Music",WHITE,SMALL)
+    text(1130,74,math.floor(st.volume or 0).."%",WHITE,SMALL,2)
+    rect(790,112,340,8,{1,1,1,0.24},4)
+    local w=340*(st.volume or 0)/100
+    if w>=1 then rect(790,112,w,8,PINK,4) end
+end
 local guard=0
 function frame(dt,focusTile,closed,launch,phoneOpen)
     clock+=dt
@@ -1229,6 +1240,10 @@ function frame(dt,focusTile,closed,launch,phoneOpen)
     elseif visible and not (clock<guard and (launch or pressed("ENTER","A"))) then handle_input() end
     if visible and phoneOpen and not tileOpen then tileOpen=true opened=clock end
     update_phone()
+    if wheel_volume then
+        st.volume,volume_until,wheel_volume=wheel_volume,clock+1.2,nil
+    end
+    if not visible and clock<volume_until then draw_volume() end
     if visible then
         search_as_typed()
         want_covers()

@@ -2,7 +2,7 @@
 //! the launcher implements itself (larp.exe), so ViceHook's own pad block never sees them and the phone's home screen
 //! moved and opened other apps underneath. One entry of the launcher's reading table, GetGamepadState, is led through
 //! `state` below. Everything is checked first; anything unexpected and nothing is touched.
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::*};
 use windows::Win32::System::Memory::{
     VirtualProtect, VirtualQuery, MEMORY_BASIC_INFORMATION, PAGE_PROTECTION_FLAGS, PAGE_READWRITE,
 };
@@ -38,12 +38,67 @@ pub fn release() {
     UNTIL.store(0, Release);
 }
 
+// ---- The radio wheel (d-pad left held): with our station on, the right stick pushed sideways is the volume.
+const LEFT: u32 = 0x100;
+const WHEEL_AFTER_MS: u64 = 250; // a tap changes the station without the wheel
+/// GameInputGamepadState: buttons, two triggers, left stick, then the right one; f32 each.
+const RX: usize = 5;
+const RY: usize = 6;
+static WHEEL_UNTIL: AtomicU64 = AtomicU64::new(0);
+static LEFT_SINCE: AtomicU64 = AtomicU64::new(0);
+static SIDEWAYS: AtomicBool = AtomicBool::new(false);
+static STICK: AtomicU32 = AtomicU32::new(0);
+
+/// Our station plays and the app is closed this frame.
+pub fn wheel() {
+    WHEEL_UNTIL.store(unsafe { GetTickCount64() } + 300, Release);
+}
+/// How far the right stick is pushed for the volume: -1 to 1, 0 when it is not.
+pub fn stick() -> f32 {
+    f32::from_bits(STICK.load(Acquire))
+}
+/// Only a push that is clearly sideways counts, and from then on the whole stick is kept from the wheel until it is let
+/// go, so the volume never changes the station. Any other push still picks one.
+unsafe fn volume(out: *mut u32, now: u64) {
+    let mut x = 0f32;
+    if *out & LEFT == 0 {
+        LEFT_SINCE.store(0, Relaxed);
+    } else {
+        let _ = LEFT_SINCE.compare_exchange(0, now, Relaxed, Relaxed);
+        let since = LEFT_SINCE.load(Relaxed);
+        if now < WHEEL_UNTIL.load(Acquire) && now.saturating_sub(since) >= WHEEL_AFTER_MS {
+            let (rx, ry) = (f32::from_bits(*out.add(RX)), f32::from_bits(*out.add(RY)));
+            let was = SIDEWAYS.load(Relaxed);
+            let on = if was {
+                rx.abs() > 0.25 || ry.abs() > 0.25
+            } else {
+                rx.abs() > 0.5 && ry.abs() < 0.6 * rx.abs()
+            };
+            if on {
+                x = if rx.abs() > 0.25 { rx.clamp(-1., 1.) } else { 0. };
+                *out.add(RX) = 0;
+                *out.add(RY) = 0;
+            }
+            SIDEWAYS.store(on, Relaxed);
+            STICK.store(x.to_bits(), Release);
+            return;
+        }
+    }
+    SIDEWAYS.store(false, Relaxed);
+    STICK.store(0, Release);
+}
+
 type State = unsafe extern "system" fn(usize, *mut u32) -> usize;
 unsafe extern "system" fn state(this: usize, out: *mut u32) -> usize {
     let prev: State = std::mem::transmute(PREV.load(Acquire));
     let r = prev(this, out);
-    if r & 0xff != 0 && !out.is_null() && GetTickCount64() < UNTIL.load(Acquire) {
-        *out &= !HELD;
+    if r & 0xff != 0 && !out.is_null() {
+        let now = GetTickCount64();
+        if now < UNTIL.load(Acquire) {
+            *out &= !HELD;
+        } else {
+            volume(out, now);
+        }
     }
     r
 }
@@ -131,6 +186,29 @@ unsafe fn patch(reading: usize) -> Result<(), &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_stick_is_the_volume_only_sideways_in_the_wheel() {
+        unsafe {
+            let pad = |b: u32, x: f32, y: f32| [b, 0, 0, 0, 0, x.to_bits(), y.to_bits()];
+            let run = |mut p: [u32; 7], at: u64| {
+                volume(p.as_mut_ptr(), at);
+                (stick(), f32::from_bits(p[RX]), f32::from_bits(p[RY]))
+            };
+            WHEEL_UNTIL.store(u64::MAX, Release);
+            assert_eq!(run(pad(0, 1., 0.), 1000), (0., 1., 0.), "camera: no wheel");
+            assert_eq!(run(pad(LEFT, 1., 0.), 2000), (0., 1., 0.), "just pressed: a tap");
+            assert_eq!(run(pad(LEFT, 0.6, 0.6), 2300), (0., 0.6, 0.6), "diagonal picks a station");
+            assert_eq!(run(pad(LEFT, 0., -1.), 2310), (0., 0., -1.), "down too");
+            assert_eq!(run(pad(LEFT, 0.9, 0.2), 2320), (0.9, 0., 0.), "right: louder, kept from the wheel");
+            assert_eq!(run(pad(LEFT, 0.1, 0.8), 2330), (0., 0., 0.), "slipped up: still kept");
+            assert_eq!(run(pad(LEFT, 0., 0.), 2340), (0., 0., 0.));
+            assert_eq!(run(pad(LEFT, -0.8, 0.), 2350), (-0.8, 0., 0.), "left: quieter");
+            assert_eq!(run(pad(0, -0.8, 0.), 2360), (0., -0.8, 0.), "wheel closed");
+            WHEEL_UNTIL.store(0, Release);
+            run(pad(LEFT, 0., 0.), 3000);
+            assert_eq!(run(pad(LEFT, 1., 0.), 3500), (0., 1., 0.), "another station");
+        }
+    }
     unsafe extern "system" fn game(_: usize, out: *mut u32) -> usize {
         *out = 0x1 | 0x4 | 0x40 | 0x1000; // menu, A, d-pad up, left stick click
         1
@@ -145,17 +223,17 @@ mod tests {
             table[GET_GAMEPAD_STATE] = game as *const () as usize;
             let object = [table.as_ptr() as usize];
             let table = std::hint::black_box(&mut table);
+            let mut pad = [0u32; 7];
             patch(object.as_ptr() as usize).unwrap();
             let f: State = std::mem::transmute(std::ptr::read_volatile(&table[GET_GAMEPAD_STATE]));
-            let mut b = 0u32;
-            assert_eq!(f(0, &mut b), 1);
-            assert_eq!(b, 0x1045, "closed: the game gets everything");
+            assert_eq!(f(0, pad.as_mut_ptr()), 1);
+            assert_eq!(pad[0], 0x1045, "closed: the game gets everything");
             hold();
-            f(0, &mut b);
-            assert_eq!(b, 0x1001, "open: the app's buttons are kept back");
+            f(0, pad.as_mut_ptr());
+            assert_eq!(pad[0], 0x1001, "open: the app's buttons are kept back");
             std::thread::sleep(std::time::Duration::from_millis(350));
-            f(0, &mut b);
-            assert_eq!(b, 0x1045, "lapsed");
+            f(0, pad.as_mut_ptr());
+            assert_eq!(pad[0], 0x1045, "lapsed");
         }
     }
 }

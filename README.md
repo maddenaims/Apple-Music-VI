@@ -30,6 +30,7 @@ In-game 3D phone Apple Music app and spatial in-car radio for single-player **GT
 ## Controls
 
 - **Now Playing:** D-pad / Arrows to navigate, **Cross / Enter** to select, **Up** to `...` (More Options / Create Station), **Down** from Play/Pause to the **Volume** slider (**Left / Right** to adjust, **Cross / Enter** to mute/unmute).
+- **Radio wheel:** With the Apple Music station on, hold **D-pad Left** and push the **right stick** right for louder or left for quieter.
 - **Back:** **Circle / Esc** goes one step back and ends on the **Library**, the main page. From there it leaves to the phone's home screen. **Hold Circle** on any page to leave the app and put the phone away.
 - **Tabs:** **L1 / R1** switches between **Now Playing**, **Library**, and **Search**.
 - **Search:** Type to search, **Up** from the top keyboard row to enter results, **Left / Right** to switch between **Top / Songs / Albums / Artists**, **Cross / Enter** to play a song or open an album/artist, **Space / Y** for Create Station.

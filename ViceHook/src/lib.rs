@@ -443,6 +443,7 @@ fn run() -> Result<()> {
     let mut closing = false;
     let mut back_since = None::<Instant>;
     let mut back_done = false;
+    let mut volume = None::<f32>; // while the right stick changes it in the radio wheel
     let mut held = (0u32, prev, 0f32); // the direction held, since when, rows owed
     loop {
         apple::beat();
@@ -600,6 +601,25 @@ fn run() -> Result<()> {
             && back_since.is_some_and(|t| now.duration_since(t).as_millis() >= BACK_HELD_MS);
         back_done |= back_held;
         l.globals().set("back_held", back_held)?;
+        // The radio wheel with our station on: right stick right is louder, left quieter, faster the further it goes.
+        if !ACTIVE.load(Relaxed) && !closing && apple::game_routed() == Some(true) {
+            padhold::wheel()
+        }
+        let push = padhold::stick();
+        if push != 0. {
+            let v = volume.or_else(|| apple::radio_volume(None).map(|v| v as f32));
+            if let Some(v) = v {
+                let dt = now.duration_since(prev).as_secs_f32().min(0.1);
+                let v = (v + push.signum() * (push.abs() * 60.) * dt).clamp(0., 100.);
+                apple::radio_volume(Some(v.round() as u32));
+                volume = Some(v);
+                l.globals().set("wheel_volume", v.round())?;
+            }
+        } else if let Some(v) = volume.take() {
+            let v = v.round() as u32;
+            log(&format!("Volume {v}% (radio wheel)"));
+            spawn(move || apple::save_volume_toml(v));
+        }
         let active: bool = frame.call((
             (now - prev).as_secs_f64().min(0.25),
             focus,
@@ -644,4 +664,36 @@ extern "C" fn main() {
     }
     stop();
     unsafe { showNotification(c("Apple Music VI: check ViceHook.log").as_ptr()) }
+}
+
+#[test]
+fn the_radio_wheel_shows_the_volume_for_a_moment() -> Result<()> {
+    let l = Lua::new();
+    l.load(
+        r#"
+        texts = {}
+        function label(_, _, s) table.insert(texts, s) end
+        function measure(s, f) return #s * f * 0.5 end
+        function image() return true end
+        function tune() return 0 end
+        function stroke() end function box() end function send() end function glass_send() end
+        function shown() local t = table.concat(texts, "|") texts = {} return t end
+    "#,
+    )
+    .exec()?;
+    l.load(include_str!("ui.luau")).exec()?;
+    let frame: Function = l.globals().get("frame")?;
+    let shown: Function = l.globals().get("shown")?;
+    let mut run = || -> Result<String> {
+        let open: bool = frame.call((0.5, false, false, false, false))?;
+        assert!(!open);
+        shown.call(())
+    };
+    assert_eq!(run()?, "");
+    l.globals().set("wheel_volume", 60)?;
+    assert_eq!(run()?, "Apple Music|60%");
+    assert_eq!(run()?, "Apple Music|60%");
+    run()?;
+    assert_eq!(run()?, "");
+    Ok(())
 }

@@ -201,7 +201,7 @@ extern "system" {
 /// Does the game carry Apple Music right now? Asks the bundled, patched AppleRadio.dll
 /// (c4k3ss' GTA-VI-Apple Music-Radio), which plays Apple Music through the game's audio
 /// (car radio, earbuds) and mutes it on the PC. None = that vi_radio is not loaded.
-fn game_routed() -> Option<bool> {
+pub fn game_routed() -> Option<bool> {
     let name: Vec<u16> = "AppleRadio.dll".encode_utf16().chain([0]).collect();
     unsafe {
         let m = GetModuleHandleW(name.as_ptr());
@@ -218,7 +218,7 @@ fn game_routed() -> Option<bool> {
 }
 
 /// Query or set live radio volume (0..=100%) via AppleRadio.dll's vi_apple_volume export.
-fn radio_volume(set_pct: Option<u32>) -> Option<u32> {
+pub fn radio_volume(set_pct: Option<u32>) -> Option<u32> {
     let name: Vec<u16> = "AppleRadio.dll".encode_utf16().chain([0]).collect();
     unsafe {
         let m = GetModuleHandleW(name.as_ptr());
@@ -240,7 +240,7 @@ fn radio_volume(set_pct: Option<u32>) -> Option<u32> {
     }
 }
 
-fn save_volume_toml(pct: u32) {
+pub fn save_volume_toml(pct: u32) {
     let db = if pct == 0 {
         -60.0
     } else {
