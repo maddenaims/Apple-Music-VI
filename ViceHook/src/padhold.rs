@@ -17,6 +17,9 @@ const GET_GAMEPAD_STATE: usize = 22;
 /// A, B, X, Y, the d-pad and both shoulders, as GameInputGamepadButtons has them.
 const HELD: u32 = 0x4 | 0x8 | 0x10 | 0x20 | 0x3c0 | 0x400 | 0x800;
 
+/// The right stick pressed down.
+const R3: u32 = 0x2000;
+
 static PREV: AtomicUsize = AtomicUsize::new(0);
 static UNTIL: AtomicU64 = AtomicU64::new(0);
 pub static ON: AtomicBool = AtomicBool::new(false);
@@ -88,13 +91,28 @@ unsafe fn volume(out: *mut u32, now: u64) {
     STICK.store(0, Release);
 }
 
+static R3_KEPT: AtomicBool = AtomicBool::new(false);
+/// R3 does nothing in the app and in our station's wheel, where the stick is the volume and is easily pressed by
+/// accident. Pressed there, it stays away from the game until it is let go.
+unsafe fn no_r3(out: *mut u32, app: bool, now: u64) {
+    let down = *out & R3 != 0;
+    let ours = app || (*out & LEFT != 0 && now < WHEEL_UNTIL.load(Acquire));
+    let keep = down && (ours || R3_KEPT.load(Relaxed));
+    R3_KEPT.store(keep, Relaxed);
+    if keep {
+        *out &= !R3;
+    }
+}
+
 type State = unsafe extern "system" fn(usize, *mut u32) -> usize;
 unsafe extern "system" fn state(this: usize, out: *mut u32) -> usize {
     let prev: State = std::mem::transmute(PREV.load(Acquire));
     let r = prev(this, out);
     if r & 0xff != 0 && !out.is_null() {
         let now = GetTickCount64();
-        if now < UNTIL.load(Acquire) {
+        let app = now < UNTIL.load(Acquire);
+        no_r3(out, app, now);
+        if app {
             *out &= !HELD;
         } else {
             volume(out, now);
@@ -186,8 +204,10 @@ unsafe fn patch(reading: usize) -> Result<(), &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    static WHEEL: std::sync::Mutex<()> = std::sync::Mutex::new(());
     #[test]
     fn the_stick_is_the_volume_only_sideways_in_the_wheel() {
+        let _one = WHEEL.lock().unwrap_or_else(|p| p.into_inner());
         unsafe {
             let pad = |b: u32, x: f32, y: f32| [b, 0, 0, 0, 0, x.to_bits(), y.to_bits()];
             let run = |mut p: [u32; 7], at: u64| {
@@ -207,6 +227,28 @@ mod tests {
             WHEEL_UNTIL.store(0, Release);
             run(pad(LEFT, 0., 0.), 3000);
             assert_eq!(run(pad(LEFT, 1., 0.), 3500), (0., 1., 0.), "another station");
+        }
+    }
+    #[test]
+    fn r3_does_nothing_in_the_app_and_the_wheel() {
+        let _one = WHEEL.lock().unwrap_or_else(|p| p.into_inner());
+        unsafe {
+            let run = |mut b: u32, app: bool| {
+                no_r3(&mut b, app, 1000);
+                b
+            };
+            let was = WHEEL_UNTIL.swap(0, AcqRel);
+            assert_eq!(run(R3, false), R3, "driving: the game's");
+            assert_eq!(run(LEFT | R3, false), LEFT | R3, "another station's wheel");
+            assert_eq!(run(R3 | 0x1000, true), 0x1000, "in the app");
+            assert_eq!(run(R3, false), 0, "still down when the app closed");
+            assert_eq!(run(0, false), 0);
+            assert_eq!(run(R3, false), R3, "pressed anew");
+            WHEEL_UNTIL.store(u64::MAX, Release);
+            assert_eq!(run(LEFT | R3, false), LEFT, "our wheel");
+            assert_eq!(run(R3, false), 0, "wheel let go first");
+            assert_eq!(run(0, false), 0);
+            WHEEL_UNTIL.store(was, Release);
         }
     }
     unsafe extern "system" fn game(_: usize, out: *mut u32) -> usize {
