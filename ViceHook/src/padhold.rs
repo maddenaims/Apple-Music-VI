@@ -33,6 +33,11 @@ pub fn hold() {
     UNTIL.store(unsafe { GetTickCount64() } + 300, Release);
 }
 
+/// The game may have the buttons again, also one that is still down.
+pub fn release() {
+    UNTIL.store(0, Release);
+}
+
 type State = unsafe extern "system" fn(usize, *mut u32) -> usize;
 unsafe extern "system" fn state(this: usize, out: *mut u32) -> usize {
     let prev: State = std::mem::transmute(PREV.load(Acquire));

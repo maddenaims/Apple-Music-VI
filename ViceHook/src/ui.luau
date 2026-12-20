@@ -755,6 +755,7 @@ local function submit_search()
     go_found = true
     if search_key() ~= asked then ask() end
 end
+-- One step back. The Library is the main page: from there back leaves the app for the phone's home screen.
 local function back()
     if screen == "results" then
         if list_kind == "playlist" then
@@ -765,8 +766,8 @@ local function back()
             in_found = #found > 0
         else screen = "library" end
     elseif screen == "search" and in_found then in_found = false
-    elseif screen == "player" then visible = false
-    else screen = "player" end
+    elseif screen == "library" then visible = false
+    else screen = "library" end
 end
 local function switch_tab(d: number)
     local at = if screen == "player" then 1 elseif screen == "search" then 3 else 2
@@ -1160,6 +1161,7 @@ local function update_phone()
 end
 
 day=false -- set by the .asi from the game's clock
+back_held=false -- set by the .asi for the frame in which back has been down long enough
 local guard=0
 function frame(dt,focusTile,closed,launch,phoneOpen)
     clock+=dt
@@ -1172,6 +1174,8 @@ function frame(dt,focusTile,closed,launch,phoneOpen)
         opened=clock
         guard=if tileOpen then clock+0.20 else clock
         screen="player" focus=PLAY poll_left=0 toast_left=0 picking=false in_found=false sheet=nil
+    elseif visible and back_held then -- held down: out of the app from any page (the .asi then lets the phone have it)
+        visible=false sheet=nil
     elseif visible and hit(210) then
         visible=false sheet=nil
     elseif visible and not (clock<guard and (launch or pressed("ENTER","A"))) then handle_input() end

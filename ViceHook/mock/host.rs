@@ -11,6 +11,7 @@ static mut CMDS:Vec<String>=vec![];
 static mut TEX:Vec<String>=vec![];
 static mut LABELS:Vec<String>=vec![];
 static mut BLOCK:bool=false;
+static mut PAD:u16=0;
 #[no_mangle]unsafe extern "C" fn scriptRegister(_:usize,f:extern "C" fn()){MAIN=Some(f)}
 #[no_mangle]extern "C" fn scriptUnregister(_:usize){}
 #[no_mangle]unsafe extern "C" fn keyboardHandlerRegister(f:Key){KEY=Some(f)}
@@ -19,7 +20,7 @@ static mut BLOCK:bool=false;
 #[no_mangle]unsafe extern "C" fn nativeWatch(_:u64,f:Watch)->i32{WATCH=Some(f);1}
 #[no_mangle]unsafe extern "C" fn phoneAppAdd(id:u32,icon:u64)->i32{assert_eq!(icon,0x7F76BAFA77B67264);ID=id;1}
 #[no_mangle]extern "C" fn phoneAppShown(_:u32)->i32{1}
-#[no_mangle]unsafe extern "C" fn getPadState(out:*mut u16)->i32{if std::env::var("TEST_PAD").is_ok()&&N==0{*out=0x301;return 1}0}
+#[no_mangle]unsafe extern "C" fn getPadState(out:*mut u16)->i32{if std::env::var("TEST_PAD").is_ok()&&N==0{*out=0x301;return 1}*out=PAD;(PAD!=0) as i32}
 #[no_mangle]unsafe extern "C" fn blockGameInput(i:u32){BLOCK=i==3}
 #[no_mangle]unsafe extern "C" fn drawRect(x:f32,y:f32,w:f32,h:f32,c:u32){CMDS.push(format!("r\t{x}\t{y}\t{w}\t{h}\t{c:08x}"))}
 #[no_mangle]unsafe extern "C" fn drawPoly(p:*const f32,n:i32,c:u32){let v:Vec<String>=std::slice::from_raw_parts(p,n as usize*2).iter().map(|f|f.to_string()).collect();CMDS.push(format!("p\t{c:08x}\t{}",v.join("\t")))}
@@ -53,10 +54,13 @@ fn hash(s:&str)->u32{let mut h=0u32;for b in s.bytes(){h=h.wrapping_add(b as u32
   Some(("frames",n))=>if N.saturating_sub(SINCE)>=n.parse().unwrap(){next()},
   Some(("wait",l))=>if LABELS.iter().any(|s|s.contains(l)){next()} else if N.saturating_sub(SINCE)>2600{println!("STUCK waiting for {l}: {LABELS:?}");std::process::exit(5)},
   Some(("say",l))=>{println!("[{l}] {:?}",LABELS.iter().filter(|s|s.len()>1).take(9).collect::<Vec<_>>());next()}
+  Some(("pad",b))=>{PAD=b.parse().unwrap();next()}
+  Some(("tile",_))=>{let cells=[hash("item_focused") as u64,ID as u64];let args=[hash("cellphone") as u64,cells.as_ptr() as u64];WATCH.unwrap()(0,args.as_ptr(),2,&1);next()}
+  Some(("blocked",w))=>{println!("blocked={BLOCK} (want {w})");if BLOCK!=(w=="yes"){std::process::exit(6)}next()}
   Some(("shot",n))=>{std::fs::write(format!("{}/{n}.txt",std::env::var("SHOTS").unwrap()),cmds.join("\n")).unwrap();next()}
   Some(x)=>panic!("{x:?}"),
  }
- LABELS.clear();N+=1;std::thread::sleep(std::time::Duration::from_millis(33));return;
+ LABELS.clear();BLOCK=false;N+=1;std::thread::sleep(std::time::Duration::from_millis(33));return;
  }
  if std::env::var_os("TEST_LIBRARY").is_some(){
  let seq=[119,40,39,39,13,40,13];

@@ -114,6 +114,9 @@ fn log(s: &str) {
 }
 /// The arrow keys held now (bit 0 left, 1 up, 2 right, 3 down), for the repeat.
 static ARROWS: AtomicU64 = AtomicU64::new(0);
+static ESCAPE: AtomicBool = AtomicBool::new(false);
+/// Circle (B) or Escape down this long leaves the app from any page; Circle then puts the phone away too.
+const BACK_HELD_MS: u128 = 600;
 extern "C" fn input(k: u32, _: u16, _: u8, _: i32, _: i32, was: i32, up: i32) {
     if (37..=40).contains(&k) {
         if up != 0 {
@@ -121,6 +124,9 @@ extern "C" fn input(k: u32, _: u16, _: u8, _: i32, _: i32, was: i32, up: i32) {
         } else {
             ARROWS.fetch_or(1 << (k - 37), Relaxed);
         }
+    }
+    if k == 27 {
+        ESCAPE.store(up == 0, Relaxed);
     }
     if k >= 256 || was != 0 || up != 0 {
         return;
@@ -276,7 +282,7 @@ unsafe fn start() {
         "Phone v3: watcher={watch}, tile={tile}, music icon={MUSIC_ICON:#x}"
     ));
     if !tile {
-        showNotification(c("Apple Music: use F8 to open").as_ptr())
+        showNotification(c("Apple Music: L1 + R1 + D-pad Up to open").as_ptr())
     }
 }
 fn value(l: &Lua, j: &Json) -> Result<Value> {
@@ -421,7 +427,7 @@ fn run() -> Result<()> {
     let frame: Function = l.globals().get("frame")?;
     let receive: Function = l.globals().get("receive")?;
     unsafe { start() }
-    log("Ready. Press F8.");
+    log("Ready. L1 + R1 + D-pad Up opens it anywhere.");
     let mut prev = Instant::now();
     let mut next_check = prev;
     let mut scene = apple::CarScene::default();
@@ -435,6 +441,8 @@ fn run() -> Result<()> {
     let mut pad_hook = prev;
     let mut pad_tries = 0;
     let mut closing = false;
+    let mut back_since = None::<Instant>;
+    let mut back_done = false;
     let mut held = (0u32, prev, 0f32); // the direction held, since when, rows owed
     loop {
         apple::beat();
@@ -580,6 +588,18 @@ fn run() -> Result<()> {
                 log(&format!("Tile display count: {shown}"));
             }
         }
+        // Counted from a press made in the app, and once for each press.
+        let back_pad = buttons & 0x2000 != 0;
+        if !back_pad && !ESCAPE.load(Relaxed) {
+            back_since = None;
+            back_done = false;
+        } else if back_since.is_none() && ACTIVE.load(Relaxed) {
+            back_since = Some(now);
+        }
+        let back_held = !back_done
+            && back_since.is_some_and(|t| now.duration_since(t).as_millis() >= BACK_HELD_MS);
+        back_done |= back_held;
+        l.globals().set("back_held", back_held)?;
         let active: bool = frame.call((
             (now - prev).as_secs_f64().min(0.25),
             focus,
@@ -604,7 +624,12 @@ fn run() -> Result<()> {
             closing = false;
             padhold::hold() // the last moment, as its release travels to the game
         }
-        if old || active || closing {
+        if back_held && back_pad && !active && PHONE_OPEN.load(Relaxed) {
+            // The button is still down and nothing keeps it from the game any more: the phone takes it as its own back.
+            log("Back held: the phone closes too");
+            closing = false;
+            padhold::release()
+        } else if old || active || closing {
             unsafe { blockGameInput(3) }
             padhold::hold()
         }
