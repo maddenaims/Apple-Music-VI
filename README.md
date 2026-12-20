@@ -17,7 +17,7 @@ In-game 3D phone Apple Music app and spatial in-car radio for single-player **GT
 ## Install
 
 1. Close the game and runner. Make sure you have **ViceHook 0.13.0 or newer** (recommended: latest [ViceHook](https://github.com/0x000NULL/vicehook/releases/latest)) installed, and disable any other Spotify or `vi_radio` mod.
-2. Download **`AppleMusicVI-1.0.zip`** from the [Releases](../../releases) page.
+2. Download the newest **`AppleMusicVI-….zip`** from the [latest release](../../releases/latest).
 3. Extract the `mods` folder into your runner folder (e.g., `LarpMoreBetter\mods` or `VODKA\mods`) so the files sit at:
    - `mods\AppleMusicVI.asi`
    - `mods\AppleMusicVI\AppleRadio.dll`
@@ -28,6 +28,12 @@ In-game 3D phone Apple Music app and spatial in-car radio for single-player **GT
 4. Open **Apple Music** on Windows (in English, with its sidebar expanded) and launch the game.
    - **Note:** Occasionally, the Apple Music desktop window may briefly appear or flash in front of the game while the mod reads your library/playlists, starts a station, or toggles Shuffle/Repeat—this is normal, and focus automatically returns to the game right afterward.
 5. Open your in-game phone and select the Apple Music icon (white with a black note) (or hold **D-pad Up** and press **R3**). Tune a car radio or earbuds to the **Apple Music** station to hear playback through the game.
+
+## Update
+
+1. Close the game and download the ZIP from the [latest release](../../releases/latest).
+2. Extract its `mods` folder over the one in your runner folder and replace the files. To keep your volume and settings, skip `vi_radio.toml`.
+3. Start the game. The first time you open Songs, the app reads your library again, which can take a minute.
 
 ## Controls
 

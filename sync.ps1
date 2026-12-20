@@ -53,6 +53,9 @@ if ($Build -or $Install) {
     Write-Host 'Building...'
     Push-Location ViceHook
     Invoke-Tool 'LibraryReader' { .\build-reader.ps1 } | Out-Null
+    $env:RUSTFLAGS = "--remap-path-prefix=$env:USERPROFILE=home" # this PC's user name stays out of the files
+    $cargo = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { "$env:USERPROFILE\.cargo" }
+    $env:CFLAGS = $env:CXXFLAGS = "/d1trimfile:$((New-Object -ComObject Scripting.FileSystemObject).GetFolder($cargo).ShortPath)\ /d1trimfile:$cargo\"
     Invoke-Tool 'AppleMusicVI.asi' { cargo build --release } | Out-Null
     # the tests load ViceHook.dll: the stand-in for it
     Push-Location mock
