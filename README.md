@@ -4,7 +4,7 @@ In-game 3D phone Apple Music app and spatial in-car radio for single-player **GT
 
 ## Features
 
-- **3D In-Game Phone App:** Opens directly on the in-game phone screen from the red music note icon (or with **L1 + R1 + D-pad Up** on controller). Automatically switches between light (day) and dark (night) themes with the in-game clock.
+- **3D In-Game Phone App:** Opens directly on the in-game phone screen from its home screen icon (or with **L1 + R1 + D-pad Up** on controller). Automatically switches between light (day) and dark (night) themes with the in-game clock.
 - **3D Spatial In-Car & Earbud Radio:** Routes Apple Music for Windows (`AMPLibraryAgent.exe` / `AppleMusic.exe`) cleanly through the game's radio audio with exterior low-pass filtering when you step out of the car.
 - **In-Game Volume Control:** Adjust live radio volume directly from the Now Playing screen (**Down** from Play/Pause → **Left / Right**, or **+** / **-** on keyboard) with automatic persistence to `vi_radio.toml`.
 - **Working Shuffle & Repeat:** Full **Shuffle On/Off** and **Repeat Off / Repeat All / Repeat Song** controls synced with Apple Music for Windows.
@@ -24,7 +24,7 @@ In-game 3D phone Apple Music app and spatial in-car radio for single-player **GT
    - `mods\scripts\spotify_phone\icon.png`
 4. Open **Apple Music** on Windows (in English, with its sidebar expanded) and launch the game.
    - **Note:** Occasionally, the Apple Music desktop window may briefly appear or flash in front of the game while the mod reads your library/playlists, starts a station, or toggles Shuffle/Repeat—this is normal, and focus automatically returns to the game right afterward.
-5. Open your in-game phone and select the red music note icon (or hold **L1 + R1 + D-pad Up**). Tune a car radio or earbuds to the **Apple Music** station to hear playback through the game.
+5. Open your in-game phone and select the Apple Music icon (white with a black note) (or hold **L1 + R1 + D-pad Up**). Tune a car radio or earbuds to the **Apple Music** station to hear playback through the game.
 
 ## Controls
 
@@ -34,20 +34,14 @@ In-game 3D phone Apple Music app and spatial in-car radio for single-player **GT
 
 ## Building from Source
 
-Requires Rust (MSVC toolchain) and .NET Framework 4 (`csc.exe` on Windows):
+Requires Windows, Rust (MSVC toolchain), Python 3.11 or newer and .NET Framework 4:
 
 ```powershell
-# 1. Build LibraryReader.exe
-cd ViceHook
-.\build-reader.ps1
-
-# 2. Build AppleMusicVI.asi (target\release\apple_music_vi.dll -> AppleMusicVI.asi)
-cargo build --release
-
-# 3. Build AppleRadio.dll (target\release\vi_radio.dll -> AppleRadio.dll)
-cd ..\vi_radio\asi
-cargo build --release
+.\sync.ps1 -Build      # builds and tests everything, makes dist\AppleMusicVI.zip
+.\sync.ps1 -Install    # the same, then installs it into the runner beside this folder
 ```
+
+`AGENTS.md` explains the folders and the rules for working on the mod. Problems in the game: [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
 ## Credits & Licenses
 

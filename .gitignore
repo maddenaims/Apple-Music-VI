@@ -1,16 +1,6 @@
-# Rust build artifacts
+# Built here
 target/
-ViceHook/target/
-vi_radio/asi/target/
-
-# Local backups, mock caches, and build inputs
-before-*/
-build-inputs/
-ViceHook/mock/
-day-night-preview.png
-new-look-preview.png
-
-# Compiled binaries, logs, and archives (distributed via GitHub Releases)
+dist/
 *.asi
 *.dll
 *.exe
@@ -18,6 +8,19 @@ new-look-preview.png
 *.lib
 *.exp
 *.zip
+
+# Shipped as it is (LimPack's renderer, MIT)
+!ViceHook/assets/PhoneDisplay.dll
+
+# Only on this PC: backups, old packages, downloads
+archive/
+build-inputs/
 *.bak
 *.log
 *.tsv
+
+# The stand-in for the game: only its source (its folders hold the player's own library)
+ViceHook/mock/*
+!ViceHook/mock/host.rs
+!ViceHook/mock/run.py
+!ViceHook/mock/check.py

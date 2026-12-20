@@ -1,0 +1,7 @@
+auto_update = off
+pause_on_start = true
+game_audio_only = true
+album_art = true
+controller_skip = false
+apple_music_lufs = -10
+apple_music_trim_db = 0

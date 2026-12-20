@@ -1,0 +1,4 @@
+* text=auto
+licenses/** -text
+*.png binary
+*.dll binary
