@@ -16,6 +16,21 @@ pub fn encode(q: &str) -> String {
 pub fn handle(cmd: &str, v: &Value) -> Result<(), &'static str> {
     let q = v["q"].as_str().unwrap_or("");
     let uri = v["uri"].as_str().unwrap_or("");
+    if cmd == "mark" {
+        return crate::library::mark(q);
+    }
+    if cmd == "known" {
+        let (library, favorite) = crate::library::known(q, uri);
+        emit(
+            "apple:known",
+            &json!({"title":q,"artist":uri,"library":library,"favorite":favorite}).to_string(),
+        );
+        return Ok(());
+    }
+    if cmd == "sort" {
+        sort_by(Some(q));
+        return Ok(());
+    }
     if cmd == "sync" {
         crate::lists::sync();
         return Ok(());
@@ -341,6 +356,19 @@ fn page(region: &str, q: &str) -> Result<(Value, Vec<Value>), &'static str> {
         items,
     ))
 }
+/// How the player wants the library sorted, kept between games.
+pub fn sort_by(new: Option<&str>) -> String {
+    let Some(file) = env::var_os("LOCALAPPDATA")
+        .map(|d| std::path::PathBuf::from(d).join("AppleMusicVI").join("sort.txt"))
+    else {
+        return String::new();
+    };
+    if let Some(s) = new {
+        let _ = fs::create_dir_all(file.parent().unwrap());
+        let _ = fs::write(&file, s);
+    }
+    fs::read_to_string(file).unwrap_or_default().trim().to_owned()
+}
 /// Why LibraryReader.exe gave up, for the player.
 pub fn reason(code: Option<i32>) -> &'static str {
     match code {
@@ -376,13 +404,14 @@ fn desktop(cmd: &str, q: &str, uri: &str) -> Result<(), &'static str> {
         "open" => helper.args(["open", uri, q]),
         "station" => helper.args(["station", uri, q]),
         _ => {
-            // row id, then "kind|list id|place in the list"
-            let at: Vec<&str> = uri.split('|').collect();
-            if q.len() != 64 || !q.bytes().all(|b| b.is_ascii_hexdigit()) || at.len() != 3 {
+            // row id, then "kind|list id|place in the list|title 0x1f artist", the last to find it when it moved
+            let at: Vec<&str> = uri.splitn(4, '|').collect();
+            if q.len() != 64 || !q.bytes().all(|b| b.is_ascii_hexdigit()) || at.len() != 4 {
                 return Err("Press Triangle to reload the list");
             }
             let verb = if cmd == "stationat" { "stationat" } else { "playat" };
-            helper.args([verb, q, at[0], at[1], at[2]])
+            let (title, artist) = at[3].split_once('\u{1f}').unwrap_or((at[3], ""));
+            helper.args([verb, q, at[0], at[1], at[2], title, artist])
         }
     };
     let output = helper

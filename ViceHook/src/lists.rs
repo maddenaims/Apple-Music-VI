@@ -36,7 +36,7 @@ fn dir() -> Option<PathBuf> {
     Some(
         PathBuf::from(std::env::var_os("LOCALAPPDATA")?)
             .join("AppleMusicVI")
-            .join("lists"),
+            .join("lists2"), // 2: rows have an album, a favorite mark, a date and an id made of them
     )
 }
 fn file(job: &Job) -> Option<PathBuf> {
@@ -54,7 +54,45 @@ fn kept(job: &Job) -> Option<(u64, Vec<Value>)> {
     let rows = j["rows"].as_array()?.clone();
     (!rows.is_empty()).then_some((j["total"].as_u64()?, rows))
 }
+/// The kept library, as Apple Music has it.
+pub fn library() -> Option<Vec<Value>> {
+    kept(&whole_library()).map(|(_, rows)| rows)
+}
+fn whole_library() -> Job {
+    Job {
+        kind: "library".into(),
+        id: String::new(),
+        fresh: false,
+        sync: false,
+    }
+}
+/// A song was added, removed or made a favorite: the kept library follows, so it need not be read again.
+pub fn marked(is: impl Fn(&Value) -> bool, library: bool, favorite: bool, new: Option<Value>) {
+    let job = whole_library();
+    let Some((mut total, mut rows)) = kept(&job) else {
+        return;
+    };
+    let was = rows.iter().position(is);
+    match (was, library) {
+        (Some(i), true) => rows[i]["fav"] = json!(favorite),
+        (Some(i), false) => {
+            rows.remove(i);
+            total -= 1;
+        }
+        (None, true) => {
+            let Some(mut row) = new else { return };
+            row["added"] = json!("9999-12-31T00:00"); // the newest, until the list is read again
+            rows.push(row);
+            total += 1;
+        }
+        (None, false) => return,
+    }
+    keep(&job, total, &rows);
+}
 fn keep(job: &Job, total: u64, rows: &[Value]) {
+    if job.kind == "library" {
+        crate::library::learn(rows);
+    }
     if let Some(f) = file(job) {
         let _ = std::fs::create_dir_all(f.parent().unwrap());
         let _ = crate::covers::save(&f, json!({"total":total,"rows":rows}).to_string().as_bytes());

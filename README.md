@@ -9,6 +9,8 @@ In-game 3D phone Apple Music app and spatial in-car radio for single-player **GT
 - **In-Game Volume Control:** Adjust live radio volume directly from the Now Playing screen (**Down** from Play/Pause → **Left / Right**, or **+** / **-** on keyboard) with automatic persistence to `vi_radio.toml`.
 - **Working Shuffle & Repeat:** Full **Shuffle On/Off** and **Repeat Off / Repeat All / Repeat Song** controls synced with Apple Music for Windows.
 - **Three-Dots (`...`) Menu & Create Station:** Press **Up** to the `...` button on Now Playing—or press **Space / Y** on any song in your Library, Playlists, or Search results—to start **Create Station ("Go to \<Song\> Radio")**.
+- **Add to Library and Favorite:** The `...` menu adds a song to your library or removes it, and the star on Now Playing makes it a favorite.
+- **Sorting:** In Songs and playlists press **Square** (**Tab** on a keyboard) to sort by title, artist, album or date added. For the date, Apple Music must show its **Date Added** column: in Apple Music, right-click a column title in Songs and tick it.
 - **Go to Album / Go to Artist:** The `...` menu also opens the song's album with all its songs, or the artist's page with their top songs and albums, ready to play.
 - **iPhone-Style Search:** Filter catalog results by **Top**, **Songs**, **Albums**, and **Artists** (**Left / Right** while browsing results), and open any Album or Artist to browse and play tracks inside the app.
 

@@ -22,10 +22,10 @@ pub fn worker(rx: Receiver<String>) {
         let cmd = v["cmd"].as_str().unwrap_or("");
         if matches!(
             cmd,
-            "search" | "page" | "list" | "sync" | "open" | "play" | "art" | "station" | "stationat"
+            "search" | "page" | "list" | "sync" | "open" | "play" | "art" | "station" | "stationat" | "mark" | "known" | "sort"
         ) {
             // starting a song or station needs the window a running list read is scrolling through: it goes on afterwards
-            let paused = matches!(cmd, "play" | "open" | "station" | "stationat").then(crate::lists::cancel).flatten();
+            let paused = matches!(cmd, "play" | "open" | "station" | "stationat" | "mark").then(crate::lists::cancel).flatten();
             let done = crate::catalog::handle(cmd, &v);
             if let Some(job) = paused {
                 crate::lists::start(job);
@@ -71,7 +71,8 @@ pub fn worker(rx: Receiver<String>) {
             let now = player.now();
             let mut state = json!({"apple":now.is_some(),"radio_mod":route.is_some(),"routed":route.unwrap_or(false),"volume":applied});
             if let Some(n) = now {
-                state["title"] = json!(n.title);
+                state["favorite"] = json!(crate::library::known(&n.title, &n.artist).1);
+            state["title"] = json!(n.title);
                 state["artist"] = json!(n.artist);
                 state["cover"] = json!(n.cover);
                 state["backdrop"] = json!(n.backdrop);
@@ -159,6 +160,7 @@ pub fn worker(rx: Receiver<String>) {
         let vol = radio_volume(None).unwrap_or(85);
         let mut state = json!({"apple":now.is_some(),"radio_mod":route.is_some(),"routed":route.unwrap_or(false),"volume":vol});
         if let Some(n) = now {
+            state["favorite"] = json!(crate::library::known(&n.title, &n.artist).1);
             state["title"] = json!(n.title);
             state["artist"] = json!(n.artist);
             state["cover"] = json!(n.cover);

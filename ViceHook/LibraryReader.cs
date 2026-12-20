@@ -36,6 +36,26 @@ class LibraryReader {
  }
  // Playlist and album pages: title, artist, album, time. The Songs page: title, time, artist, album.
  static bool Lockup(A g){return g.Cached.AutomationId.StartsWith("TrackLockup");}
+ static string Album(A g){
+   var f=Texts(g);int t=Array.FindIndex(f,Duration);
+   return Lockup(g)?(t>2?f[2]:""):(t>0&&t+2<f.Length?f[t+2]:"");
+ }
+ static string RowId(A row){
+   string title,artist,time;var g=Group(row);
+   Fields(g,out title,out artist,out time);
+   return Id(title+"\u001f"+artist+"\u001f"+Album(g)+"\u001f"+time);
+ }
+ // From the Date Added column, when the person has it on, as 2026-12-19T23:05. Windows puts invisible marks in the date.
+ static string Added(A g){
+   var f=Texts(g);int t=Array.FindIndex(f,Duration);
+   for(int i=f.Length-1;i>t+1;i--){
+     string d=Regex.Replace(f[i].Replace('\u202f',' '),"[\u200e\u200f]","");
+     DateTime when;
+     if(Regex.IsMatch(d,@"\d+\D+\d+\D+\d+.*\d:\d\d")&&DateTime.TryParse(d,out when))return when.ToString("yyyy-MM-ddTHH:mm",System.Globalization.CultureInfo.InvariantCulture);
+   }
+   return "";
+ }
+ static bool Liked(A g){return g.CachedChildren.Cast<A>().Any(x=>x.Cached.ClassName=="Button"&&x.Cached.Name=="Favorite");}
  static bool Fields(A g,out string title,out string artist,out string time){
    var f=Texts(g);int t=Array.FindIndex(f,Duration);
    title=artist=time="";
@@ -214,7 +234,7 @@ class LibraryReader {
    for(int guard=0;guard<2000;guard++){
      var rows=can?RowsAt(list,sp,at,was):Rows(list);
      was=Signature(rows);
-     var ids=rows.Select(x=>Id(x.Cached.Name)).ToArray();
+     var ids=rows.Select(RowId).ToArray();
      // where this piece goes on from what is there: after the longest end of the list found in it
      int from=0;
      if(keys.Count>0)for(int i=ids.Length-1;i>=0;i--){
@@ -226,7 +246,7 @@ class LibraryReader {
        string title,artist,time;
        if(!Fields(Group(rows[i]),out title,out artist,out time))continue;
        keys.Add(ids[i]);
-       batch.Add(new{name=title.Length>300?title.Substring(0,300):title,sub=artist,time=time,uri=ids[i],at=Math.Round(at,3)});
+       batch.Add(new{name=title.Length>300?title.Substring(0,300):title,sub=artist,time=time,album=Album(Group(rows[i])),fav=Liked(Group(rows[i])),added=Added(Group(rows[i])),uri=ids[i],at=Math.Round(at,3)});
      }
      bool end=!can||at>=99.999;
      Print(new{total=total,end=end,rows=batch});Console.Out.Flush();
@@ -247,7 +267,7 @@ class LibraryReader {
    }
    return 4;
  }
- static int PlayAt(A root,Process p,string id,double at){
+ static int PlayAt(A root,Process p,string id,double at,string mark=null){
    var list=SongList(root);
    for(int i=0;i<14&&list==null;i++){Thread.Sleep(300);list=SongList(root);}
    if(list==null)return 4;
@@ -255,11 +275,11 @@ class LibraryReader {
    var sp=(ScrollPattern)o;
    foreach(double d in new[]{double.NaN,0.0,-1.0,1.0,-3.0,3.0}){ // first as it is, then where the row was read, then around it
      var rows=Double.IsNaN(d)||!sp.Current.VerticallyScrollable?Rows(list):RowsAt(list,sp,at+d,"");
-     var row=rows.FirstOrDefault(x=>Id(x.Cached.Name)==id);
+     var row=rows.FirstOrDefault(x=>RowId(x)==id);
      if(row==null)continue;
      string title,artist,time;
      Fields(Group(row),out title,out artist,out time);
-     return PlayRow(root,row,p,title);
+     return mark!=null?Mark(root,MoreButton(row),mark):PlayRow(root,row,p,title);
    }
    return 6;
  }
@@ -275,7 +295,7 @@ class LibraryReader {
      Plain(Regex.Split(a,@"\s*(?:,|&)\s*")[0])==Plain(Regex.Split(b,@"\s*(?:,|&)\s*")[0]));
  }
  // Search inside Apple Music, then play the song from the Songs shelf of the results page.
- static int Catalog(A root,Process p,string title,string artist){
+ static int Catalog(A root,Process p,string title,string artist,string mark=null){
    if(String.IsNullOrWhiteSpace(title)||String.IsNullOrWhiteSpace(artist)||title.Length+artist.Length>500)return 9;
    string query=Clean(title+" "+artist);
    object o;
@@ -296,11 +316,87 @@ class LibraryReader {
        foreach(A g in Found(root,"TrackLockupShelfContent")){
          var f=Texts(g);
          if(f.Length<2||Plain(f[0])!=Plain(title)||!SameArtist(f[f.Length-1],artist))continue;
-         return PlayRow(root,Parent(g),p,f[0]);
+         return mark!=null?Mark(root,MoreButton(Parent(g)),mark):PlayRow(root,Parent(g),p,f[0]);
        }
      }catch(ElementNotAvailableException){} // the page is still being replaced
    }
     return 9;
+  }
+  // ---- Library and favorites, through the song's own menu. `what`: add, remove, favorite or unfavorite. Each names the state
+  // it wants, so doing it twice changes nothing. Prints what the song is afterwards.
+  static A MoreButton(A row){
+    return row.FindAll(TreeScope.Descendants,TypeIs(ControlType.Button)).Cast<A>()
+      .FirstOrDefault(x=>x.Current.AutomationId=="MoreButton"||x.Current.Name=="More");
+  }
+  static int Mark(A root,A button,string what){
+    object o;
+    if(!CancelQuestion(root))return 10;
+    if(button==null||!button.TryGetCurrentPattern(InvokePattern.Pattern,out o))return 10;
+    ((InvokePattern)o).Invoke();
+    A add=null,remove=null,favorite=null;
+    for(int i=0;i<25&&favorite==null;i++){
+      Thread.Sleep(80);
+      foreach(A item in root.FindAll(TreeScope.Descendants,TypeIs(ControlType.MenuItem))){
+        string name,cls;
+        try{name=Clean(item.Current.Name);cls=item.Current.ClassName;}catch(ElementNotAvailableException){continue;}
+        if(cls=="MenuFlyoutItem"&&name=="Add to Library")add=item;
+        if(cls=="MenuFlyoutItem"&&name=="Delete from Library")remove=item;
+        if(cls=="ToggleMenuFlyoutItem"&&(name=="Favorite"||name=="Favorited"))favorite=item;
+      }
+    }
+    if(favorite==null||!favorite.TryGetCurrentPattern(TogglePattern.Pattern,out o))return 10;
+    var toggle=(TogglePattern)o;
+    bool library=remove!=null,liked=toggle.Current.ToggleState==ToggleState.On;
+    if(what=="favorite"||what=="unfavorite"){
+      if(liked!=(what=="favorite")){toggle.Toggle();liked=!liked;}
+    }else if(what=="add"&&!library){
+      if(add==null||!add.TryGetCurrentPattern(InvokePattern.Pattern,out o))return 10;
+      ((InvokePattern)o).Invoke();library=true;
+    }else if(what=="remove"&&library){
+      if(!remove.TryGetCurrentPattern(InvokePattern.Pattern,out o))return 10;
+      ((InvokePattern)o).Invoke();
+      if(!ConfirmDelete(root))return 13;
+      library=false;
+    }
+    Print(new{library=library,favorite=liked});
+    return 0;
+  }
+  // Apple Music asks "Are you sure you want to delete this item from your library?" in a dialog of its own.
+  static A Question(A root){
+    return root.FindAll(TreeScope.Descendants,new PropertyCondition(A.AutomationIdProperty,"PrimaryButton")).Cast<A>()
+      .FirstOrDefault(x=>Clean(x.Current.Name)=="Delete from Library");
+  }
+  // One left open from before is about another song: closed without deleting anything.
+  static bool CancelQuestion(A root){
+    object o;
+    for(int i=0;i<10;i++){
+      if(Question(root)==null)return true;
+      var no=root.FindFirst(TreeScope.Descendants,new PropertyCondition(A.AutomationIdProperty,"CloseButton"));
+      if(no==null||!no.TryGetCurrentPattern(InvokePattern.Pattern,out o))return false;
+      ((InvokePattern)o).Invoke();Thread.Sleep(300);
+    }
+    return false;
+  }
+  static bool ConfirmDelete(A root){
+    object o;
+    for(int i=0;i<20;i++){
+      Thread.Sleep(120);
+      var yes=Question(root);
+      if(yes==null||!yes.Current.IsEnabled||!yes.TryGetCurrentPattern(InvokePattern.Pattern,out o))continue;
+      ((InvokePattern)o).Invoke();
+      for(int k=0;k<20;k++){Thread.Sleep(100);if(Question(root)==null)return true;}
+      return false;
+    }
+    return true; // it did not ask
+  }
+  // The song in the player. It can have changed since the app showed it: then nothing is touched.
+  static int MarkNow(A root,string what,string title){
+    var lcd=root.FindFirst(TreeScope.Descendants,new PropertyCondition(A.AutomationIdProperty,"LCD"));
+    if(lcd==null)using(Cache().Activate())lcd=root.FindFirst(TreeScope.Descendants,new PropertyCondition(A.AutomationIdProperty,"LCD"));
+    var button=root.FindFirst(TreeScope.Descendants,new PropertyCondition(A.AutomationIdProperty,"ActionButton"));
+    if(lcd==null||button==null)return 10;
+    if(!Plain(lcd.Current.Name).StartsWith(Plain(title)))return 14;
+    return Mark(root,button,what);
   }
   static int ClickStationFlyout(A root){
     object o;
@@ -337,7 +433,7 @@ class LibraryReader {
     var sp=(ScrollPattern)o;
     foreach(double d in new[]{double.NaN,0.0,-1.0,1.0,-3.0,3.0}){
       var rows=Double.IsNaN(d)||!sp.Current.VerticallyScrollable?Rows(list):RowsAt(list,sp,at+d,"");
-      var row=rows.FirstOrDefault(x=>Id(x.Cached.Name)==id);
+      var row=rows.FirstOrDefault(x=>RowId(x)==id);
       if(row==null)continue;
       return StationRow(root,row,p);
     }
@@ -476,7 +572,18 @@ class LibraryReader {
       }
       string mode=args.Length>0?args[0]:"--check", id=args.Length>1?args[1]:"";
       bool whole=(mode=="all"||mode=="count")&&args.Length>=3,count=whole&&mode=="count";
-      string row="";double percent=0;bool rowStation=false;
+      string row="";double percent=0;bool rowStation=false;string rowTitle="",rowArtist="";
+      if((args.Length==7&&(mode=="playat"||mode=="stationat"))||(args.Length==8&&mode=="markat")){
+        rowTitle=args[args.Length-2];rowArtist=args[args.Length-1];
+        args=args.Take(args.Length-2).ToArray();
+      }
+      // mark <what> now <title> | mark <what> song <artist> <title> | markat <what> <row> <library|playlist|current> <playlist id> <percent>
+      string mark=(mode=="mark"||mode=="markat")&&args.Length>=4?args[1]:null;
+      if(mark!=null&&!new[]{"add","remove","favorite","unfavorite"}.Contains(mark))return 5;
+      if(mode=="mark"&&args.Length==4&&args[2]=="now")return MarkNow(root,mark,args[3]);
+      if(mode=="mark"&&args.Length==5&&args[2]=="song")return Catalog(root,p,args[4],args[3],mark);
+      if(mode=="markat"&&args.Length==6)args=new[]{"playat",args[2],args[3],args[4],args[5]};
+      mode=args.Length>0?args[0]:mode;
       if(whole){mode=args[1];id=args[2];}
       else if((mode=="playat"||mode=="stationat")&&args.Length==5){
         rowStation=mode=="stationat";
@@ -515,7 +622,11 @@ class LibraryReader {
      }
      if(count)return Length(root);
      if(whole)return All(root);
-     if(row!="")return rowStation?StationAt(root,p,row,percent):PlayAt(root,p,row,percent);
+     if(row!=""){
+      int code=rowStation?StationAt(root,p,row,percent):PlayAt(root,p,row,percent,mark);
+      if(code!=6||rowTitle=="")return code;
+      return rowStation?CreateStation(root,p,rowTitle,rowArtist):Catalog(root,p,rowTitle,rowArtist,mark);
+    }
      A[] groups=Groups(root);
      for(int i=0;i<14&&groups.Length==0&&(mode=="library"||mode=="playlist");i++){Thread.Sleep(300);groups=Groups(root);} // the page is still loading
      if(groups.Length==0)return 4;

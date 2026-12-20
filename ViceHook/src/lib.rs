@@ -3,6 +3,7 @@ mod catalog;
 mod covers;
 mod display;
 mod hidpad;
+mod library;
 mod lists;
 mod padhold;
 mod picture;
@@ -423,6 +424,7 @@ fn setup(l: &Lua) -> Result<()> {
 fn run() -> Result<()> {
     let l = Lua::new();
     setup(&l)?;
+    l.globals().set("saved_sort", catalog::sort_by(None))?;
     let key: Function = l.globals().get("key")?;
     let frame: Function = l.globals().get("frame")?;
     let receive: Function = l.globals().get("receive")?;

@@ -15,7 +15,7 @@ Do not make new `before-*` folders or differently named ZIPs: git has the histor
 
 | Path | What it is |
 |---|---|
-| `ViceHook/src` | The phone app: `AppleMusicVI.asi`. `ui.luau` is the whole interface, `lists.rs` reads whole lists, `padhold.rs` keeps the app's buttons from the game's phone |
+| `ViceHook/src` | The phone app: `AppleMusicVI.asi`. `ui.luau` is the whole interface, `lists.rs` reads whole lists, `library.rs` adds, removes and favorites songs, `padhold.rs` keeps the app's buttons from the game's phone |
 | `ViceHook/LibraryReader.cs` | Helper that works the Apple Music window through UI Automation |
 | `ViceHook/assets` | Files shipped as they are: `PhoneDisplay.dll` (LimPack's renderer, unchanged), icon, default `vi_radio.toml` |
 | `ViceHook/mock` | Stand-in for the game: `python ViceHook/mock/run.py` |
@@ -27,6 +27,8 @@ Do not make new `before-*` folders or differently named ZIPs: git has the histor
 ## Easy to get wrong
 
 - Activating a song row in Apple Music only selects it. Playing needs the row's More menu and its `Play "title"` item. The same menu has Delete from Library: match the exact item.
+- Dates for "Sort: Date Added" come from the Date Added column of Songs in Apple Music. The player has to have it on; the mod cannot turn it on.
+- Delete from Library opens a confirmation in Apple Music. The helper must answer it and see it close before it reports success.
 - Game addresses in `tune.rs`, `game.rs`, `icon.rs` and `padhold.rs` are for game image `b99f876b74d4a77f` (1.0.2.1) only. Keep the checks that refuse anything else.
 - `pause_on_start`, `game_audio_only`: the player wants music through the game's audio only, never from the PC.
 - The mock drives the real Apple Music app: it makes sound and takes the focus. Do not run it while the player is in the game.

@@ -39,7 +39,7 @@ local st_at = 0.0 -- clock when st arrived, to move the progress bar between pol
 local clock = 0.0
 local visible = false
 local screen = "player" -- player | library | results | search
-local PREV, PLAY, NEXT, SHUFFLE, RADIO, REPEAT, LIST, MORE, VOL = 1, 2, 3, 4, 5, 6, 7, 8, 9
+local PREV, PLAY, NEXT, SHUFFLE, RADIO, REPEAT, LIST, MORE, VOL, STAR = 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
 local focus = PLAY
 local sheet: any = nil
 local page: any = nil -- what an album's or artist's page says about itself (type, name, sub, more)
@@ -66,6 +66,9 @@ local kx, ky = 1, 2
 local rows: { any } = {} -- the open list
 local sel = 1
 local list_kind, list_id, list_name = "library", "", ""
+local SORTS = { title = "Title", artist = "Artist", album = "Album", added = "Date Added", order = "Playlist Order" }
+local sort_of: { [string]: string } = { library = "title", playlist = "order" }
+local function sorted_by(): string return sort_of[list_kind] or "order" end
 local list_total, list_done = 0, true
 local art: { [string]: string } = {} -- covers by title and second line
 local art_at, art_for = 0, ""
@@ -389,6 +392,20 @@ local function icon_down(cx, cy, s, c)
     line(cx, cy + s * 0.2, cx + s * 0.22, cy, c, t)
     line(cx - s * 0.4, cy + s * 0.42, cx + s * 0.4, cy + s * 0.42, c, t)
 end
+-- Five points; filled by smaller and smaller ones inside.
+local function icon_star(cx, cy, s, c, filled)
+    for k = if filled then 6 else 1, 1, -1 do
+        local r = s * 0.5 * (if filled then k / 6 else 1)
+        local px, py
+        for i = 0, 10 do
+            local q = -math.pi / 2 + i * math.pi / 5
+            local d = if i % 2 == 0 then r else r * 0.42
+            local x, y = cx + d * math.cos(q), cy + d * math.sin(q)
+            if px then line(px, py, x, y, c, if filled then s * 0.13 else 2.4 * unit) end
+            px, py = x, y
+        end
+    end
+end
 local function chevron(x, y, s, c, left)
     local d = if left then -s * 0.6 else s * 0.6
     line(x - d, y - s, x, y, c, 3 * unit)
@@ -437,8 +454,8 @@ local function draw_player(X: number, Y: number, H: number)
 
     local title = if st.apple and st.title ~= "" then st.title else "Not Playing"
     local artist = if not st.apple then "Open Apple Music on your PC" else st.artist
-    text(X + 40 * u, Y + 556 * u, fit(title, TITLE, 376 * u), TEXT, TITLE)
-    text(X + 40 * u, Y + 598 * u, fit(artist, BODY, 376 * u), SOFT, BODY)
+    text(X + 40 * u, Y + 556 * u, fit(title, TITLE, 322 * u), TEXT, TITLE)
+    text(X + 40 * u, Y + 598 * u, fit(artist, BODY, 322 * u), SOFT, BODY)
 
     local pos, dur = song_at()
     local frac = if dur > 0 then pos / dur else 0
@@ -451,7 +468,8 @@ local function draw_player(X: number, Y: number, H: number)
     local low = math.min(H - 86, 926)
     local vol_y = 846
     local at = { [PREV] = { 112, 768, 50 }, [PLAY] = { 256, 768, 56 }, [NEXT] = { 400, 768, 50 }, [SHUFFLE] = { 76, low, 36 },
-        [RADIO] = { 196, low, 36 }, [REPEAT] = { 316, low, 36 }, [LIST] = { 436, low, 36 }, [MORE] = { 452, 590, 26 } }
+        [RADIO] = { 196, low, 36 }, [REPEAT] = { 316, low, 36 }, [LIST] = { 436, low, 36 }, [MORE] = { 452, 590, 26 }, [STAR] = { 396, 590, 26 } }
+    rect(X + 374 * u, Y + 568 * u, 44 * u, 44 * u, TRACK, 22 * u)
     rect(X + 430 * u, Y + 568 * u, 44 * u, 44 * u, TRACK, 22 * u)
     if focus == VOL then
         rect(X + 32 * u, Y + (vol_y - 22) * u, 448 * u, 44 * u, PRESS, 22 * u)
@@ -470,6 +488,7 @@ local function draw_player(X: number, Y: number, H: number)
     if vol > 0 then rect(X + 78 * u, Y + (vol_y - bar_h / 2) * u, 356 * (vol / 100) * u, bar_h * u, vc, (bar_h / 2) * u) end
     local function put(i, icon, size, c, extra) icon(X + at[i][1] * u, Y + at[i][2] * u, size * u, c, extra) end
     put(MORE, icon_more, 26, TEXT)
+    put(STAR, icon_star, 26, if st.favorite then PINK else TEXT, st.favorite == true)
     put(PREV, icon_skip, 48, TEXT, true)
     put(PLAY, if st.playing then icon_pause else icon_play, 58, TEXT)
     put(NEXT, icon_skip, 48, TEXT, false)
@@ -482,6 +501,7 @@ local function draw_player(X: number, Y: number, H: number)
         elseif focus == REPEAT then (if st.repeat_mode == 1 then "Repeat Song" elseif st.repeat_mode == 2 then "Repeat All" else "Repeat Off")
         elseif focus == LIST then "Library"
         elseif focus == MORE then "More Options"
+        elseif focus == STAR then (if st.favorite then "Favorited" else "Favorite")
         elseif focus == RADIO then (if st.routed then "Turn Radio Off" else "Turn Radio On")
         elseif st.routed then "Apple Music Radio" else "Radio Off"
     text(X + 256 * u, Y + (low + 42) * u, under, if focus == VOL or (st.routed and focus <= NEXT) then PINK else SOFT, SMALL, 1)
@@ -531,10 +551,16 @@ local function draw_library(X: number, Y: number, H: number)
     end
 end
 
-local function has_letters(): boolean return #rows > 30 and list_kind ~= "playlists" and list_kind ~= "catalog" end
+local function has_letters(): boolean return #rows > 30 and list_kind ~= "playlists" and list_kind ~= "catalog" and sorted_by() ~= "added" end
 local function art_key(it: any): string return it.name .. "\31" .. (it.sub or "") end
 local ROW = 70
 local shown_first, shown_last = 1, 0
+local MONTHS = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" }
+local function short_date(s: string): string
+    local y, m, d = string.match(s, "^(%d+)-(%d+)-(%d+)")
+    if y == "9999" then return "Just now" end
+    return if y then MONTHS[tonumber(m)] .. " " .. tonumber(d) .. ", " .. y else ""
+end
 local function draw_row(X: number, y: number, it: any, right: number, on: boolean, hair: boolean)
     local u = unit
     if on then rect(X + 10 * u, y, (right - 4) * u, (ROW - 2) * u, SEL, 12 * u) end
@@ -546,11 +572,14 @@ local function draw_row(X: number, y: number, it: any, right: number, on: boolea
     end
     local now = it.name == st.title and st.title ~= ""
     local time = it.time or ""
+    if screen == "results" and sorted_by() == "added" and (it.added or "") ~= "" then time = short_date(it.added) end
     local tw = if time ~= "" then measure(time, SMALL) + 14 * u else 0
+    local room = (right - 94) * u - tw - (if it.fav then 22 * u else 0)
     local one = it.sub == nil or it.sub == ""
-    text(X + 88 * u, y + (if one then 16 else 3) * u, fit(it.name, BODY, (right - 94) * u - tw), if now then PINK else TEXT, BODY)
-    if not one then text(X + 88 * u, y + 36 * u, fit(it.sub, SMALL, (right - 94) * u - tw), GREY, SMALL) end
+    text(X + 88 * u, y + (if one then 16 else 3) * u, fit(it.name, BODY, room), if now then PINK else TEXT, BODY)
+    if not one then text(X + 88 * u, y + 36 * u, fit(it.sub, SMALL, room), GREY, SMALL) end
     if time ~= "" then text(X + right * u, y + 20 * u, time, GREY, SMALL, 2) end
+    if it.fav then icon_star(X + right * u - tw - 8 * u, y + 34 * u, 15 * u, PINK, true) end
     if hair then rect(X + 88 * u, y + (ROW - 1) * u, (right - 88) * u, 1 * u, HAIR) end
 end
 local function draw_results(X: number, Y: number, H: number)
@@ -579,6 +608,11 @@ local function draw_results(X: number, Y: number, H: number)
         top = 152
         text(X + 24 * u, Y + 56 * u, fit(list_name, LARGE, 464 * u), TEXT, LARGE)
         text(X + 26 * u, Y + 114 * u, fit(page.sub or "", SMALL, 464 * u), GREY, SMALL)
+    elseif sort_of[list_kind] then
+        local by = "Sort: " .. SORTS[sorted_by()]
+        text(X + 488 * u, Y + 66 * u, by, PINK, SMALL, 2)
+        text(X + 488 * u, Y + 94 * u, if pad_held then "SQUARE" else "TAB", GREY, TINY, 2)
+        text(X + 24 * u, Y + 56 * u, fit(list_name, LARGE, 452 * u - measure(by, SMALL)), TEXT, LARGE)
     else
         text(X + 24 * u, Y + 56 * u, fit(list_name, LARGE, 464 * u), TEXT, LARGE)
     end
@@ -665,10 +699,34 @@ local function letter_of(name: string): number
     local b = string.byte(s, string.find(s, "%w") or 1) or 0
     return if b >= 97 and b <= 122 then b - 96 else 27
 end
+local function letter_text(it: any): string -- what the letters at the edge go by
+    local by = sorted_by()
+    return if by == "artist" then it.sub or "" elseif by == "album" then it.album or "" else it.name
+end
+local function sort_rows()
+    local by = sorted_by()
+    local function plain(s: string): string
+        s = string.gsub(string.lower(s), "^the%s+", "")
+        s = string.gsub(s, "^an?%s+", "")
+        s = string.gsub(s, "^[^%w\128-\255]+", "")
+        return if string.find(s, "^%a") then s else "~" .. s -- names without a letter come last
+    end
+    for i, it in ipairs(rows) do
+        it.n = it.n or i
+        it.key = if by == "order" then "" elseif by == "added" then it.added or "" else plain(letter_text(it))
+    end
+    table.sort(rows, function(a, b)
+        if a.key ~= b.key then
+            if by == "added" then return a.key > b.key end -- the newest first
+            return a.key < b.key
+        end
+        return a.n < b.n
+    end)
+end
 local function index_letters()
     letter_first = {}
     for i, it in ipairs(rows) do
-        local l = letter_of(it.name)
+        local l = letter_of(letter_text(it))
         if letter_first[l] == nil then letter_first[l] = i end
     end
 end
@@ -695,6 +753,7 @@ on("apple:list", function(p)
     if p.page then page, list_name = p.page, p.page.name or list_name end
     list_total, list_done = p.total or #rows, p.done ~= false
     loading = false
+    if sort_of[list_kind] then sort_rows() end
     if was and sel > 1 then -- more songs came in: stay on the same one
         for i, it in ipairs(rows) do
             if it.uri == was.uri and it.name == was.name then sel = i break end
@@ -703,6 +762,26 @@ on("apple:list", function(p)
     sel = math.clamp(sel, 1, math.max(1, #rows))
     index_letters()
     art_for = ""
+end)
+on("apple:known", function(p)
+    if sheet and sheet.title == p.title and sheet.artist == p.artist then sheet.know(p.library, p.favorite) end
+end)
+on("apple:marked", function(p)
+    loading = false
+    if p.title == st.title then st.favorite, poll_left = p.favorite, 0 end
+    for i = #rows, 1, -1 do
+        local it = rows[i]
+        if it.name == p.title and (it.uri == p.row or string.find(p.artist, it.sub or "", 1, true) == 1) then
+            if not p.library and list_kind == "library" then
+                table.remove(rows, i)
+                list_total = math.max(0, list_total - 1)
+                if sel > i or sel > #rows then sel = math.max(1, sel - 1) end
+            else it.fav = p.favorite end
+        end
+    end
+    index_letters()
+    say(if p.what == "add" then "Added to Library" elseif p.what == "remove" then "Removed from Library"
+        elseif p.what == "favorite" then "Added to Favorites" else "Removed from Favorites")
 end)
 on("apple:sync", function(p) sync_text = p.text or "" end)
 on("apple:art", function(p) art[p.key] = p.file end)
@@ -735,7 +814,7 @@ end)
 -- ---------------------------------------------------------------- input --
 
 local keys={}
-local vk={ENTER=13,SPACE=32,BACKSPACE=8,ESCAPE=27,LEFT=37,UP=38,RIGHT=39,DOWN=40,
+local vk={ENTER=13,TAB=9,SPACE=32,BACKSPACE=8,ESCAPE=27,LEFT=37,UP=38,RIGHT=39,DOWN=40,
     A=195,B=196,X=197,Y=198,DPAD_UP=203,DPAD_DOWN=204,DPAD_LEFT=205,DPAD_RIGHT=206,L1=200,R1=199}
 local function hit(k) return keys[vk[k] or k]==true end
 local function pressed(k,p) return hit(k) or hit(p) end
@@ -821,10 +900,54 @@ local function open_sheet(title: string, artist: string, mode: string, uri: stri
     local who = string.match(artist, "^(.-) \u{2014} ") or artist
     if here ~= "album" then table.insert(items, { id = "album", label = "Go to Album", sub = string.match(artist, " \u{2014} (.+)$") or "See all its songs" }) end
     if here ~= "artist" then table.insert(items, { id = "artist", label = "Go to Artist", sub = who }) end
+    table.insert(items, { id = "library", label = "Add to Library", sub = "" })
+    table.insert(items, { id = "favorite", label = "Favorite", sub = "" })
     if can_refresh then table.insert(items, { id = "refresh", label = "Refresh List", sub = "Reload from Apple Music" }) end
     table.insert(items, { id = "cancel", label = "Cancel", sub = "" })
     sheet = { title = title, artist = artist or "", mode = mode, uri = uri or "", kind = kind or "", at = at or 0, items = items, sel = 1,
-        album_id = if it and it.kind == "song" then string.match(it.uri or "", "^(%d+)/") or "" else "", artist_id = if it then it.artist or "" else "", who = who }
+        album_id = if it and it.kind == "song" then string.match(it.uri or "", "^(%d+)/") or "" else "", artist_id = if it then it.artist or "" else "", who = who,
+        from = if mode == "stationat" then "row" elseif screen == "player" then "now" else "song", time = if it then it.time or "" else "", album = if it then it.album or "" else "" }
+    local s = sheet
+    s.know = function(library: boolean?, favorite: boolean?)
+        s.library, s.favorite = library == true or kind == "library", favorite == true
+        for _, x in ipairs(items) do
+            if x.id == "library" then x.label, x.sub = if s.library then "Remove from Library" else "Add to Library", if s.library then "It is in your library" else ""
+            elseif x.id == "favorite" then x.label = if s.favorite then "Undo Favorite" else "Favorite" end
+        end
+    end
+    s.know(kind == "library", if it then it.fav else false)
+    cmd("known", title, artist)
+end
+local function mark(what: string, title: string, artist: string, from: string, cur: any)
+    if loading then return end
+    loading = true
+    say(if what == "add" then "Adding..." elseif what == "remove" then "Removing..." else "Asking Apple Music...")
+    cmd("mark", table.concat({ what, title, artist, from, cur.uri or "", cur.kind or "", list_id, tostring(cur.at or 0), cur.time or "", cur.album or "" }, "\31"))
+end
+local function open_sort()
+    local items: { any } = {}
+    for _, k in { "order", "title", "artist", "album", "added" } do
+        if k ~= "order" or list_kind == "playlist" then table.insert(items, { id = "sort", by = k, label = SORTS[k], sub = "" }) end
+    end
+    table.insert(items, { id = "cancel", label = "Cancel", sub = "" })
+    sheet = { title = "Sort Songs", artist = list_name, items = items, sel = 1, know = function() end }
+    for i, x in ipairs(items) do
+        if x.by == sorted_by() then sheet.sel = i end
+    end
+end
+local function sort_by(by: string)
+    if by == "added" then
+        local dated = false
+        for _, it in ipairs(rows) do dated = dated or (it.added or "") ~= "" end
+        if not dated then say("Turn on the Date Added column in Apple Music") return end
+    end
+    local was = rows[sel]
+    sort_of[list_kind] = by
+    if list_kind == "library" then cmd("sort", by) end
+    sort_rows()
+    index_letters()
+    sel, art_for = 1, ""
+    if was and by ~= "added" then sel = table.find(rows, was) or 1 end
 end
 
 local function handle_sheet(up, down, ok)
@@ -840,10 +963,18 @@ local function handle_sheet(up, down, ok)
         loading = true
         say("Starting " .. cur.title .. " Radio")
         if cur.mode == "stationat" then
-            cmd("stationat", cur.uri, cur.kind .. "|" .. list_id .. "|" .. (cur.at or 0))
+            cmd("stationat", cur.uri, cur.kind .. "|" .. list_id .. "|" .. (cur.at or 0) .. "|" .. cur.title .. "\31" .. cur.artist)
         else
             cmd("station", cur.title, cur.artist)
         end
+    elseif item.id == "sort" then sort_by(item.by)
+    elseif item.id == "library" and cur.library then -- it goes from all the person's devices: asked once more
+        cur.items = { { id = "remove", label = "Remove from Library", sub = "From all your devices" }, { id = "cancel", label = "Cancel", sub = "" } }
+        cur.sel, cur.know = 2, function() end
+        sheet = cur
+    elseif item.id == "library" then mark("add", cur.title, cur.artist, cur.from, cur)
+    elseif item.id == "remove" then mark("remove", cur.title, cur.artist, cur.from, cur)
+    elseif item.id == "favorite" then mark(if cur.favorite then "unfavorite" else "favorite", cur.title, cur.artist, cur.from, cur)
     elseif item.id == "album" then open_page("album", cur.album_id, "Album", cur.title, cur.artist)
     elseif item.id == "artist" then open_page("artist", cur.artist_id, cur.who, cur.title, cur.artist)
     elseif item.id == "refresh" then
@@ -931,6 +1062,7 @@ local function handle_search(up, down, left, right)
 end
 
 local function handle_results(up, down, left, right, ok)
+    if not picking and sort_of[list_kind] and #rows > 0 and (hit("TAB") or (pad_held and hit("X"))) then open_sort() return end
     if picking then
         if (up or down) and slow_repeat() then go_letter(math.clamp(letter + (if down then 1 else -1), 1, 27)) end
         if ok or left or (right and (repeats or 0) == 0) or pressed("BACKSPACE", "B") or hit("ESCAPE") or hit("X") then picking = false end
@@ -943,7 +1075,7 @@ local function handle_results(up, down, left, right, ok)
     local it = rows[sel]
     if has_letters() then
         if right and (repeats or 0) == 0 then
-            picking, letter = true, if it then letter_of(it.name) else 1
+            picking, letter = true, if it then letter_of(letter_text(it)) else 1
             return
         end
         for v = 0x41, 0x5A do if hit(v) then go_letter(v - 64) end end
@@ -984,7 +1116,7 @@ local function handle_results(up, down, left, right, ok)
         if request_audio() == "blocked" then return end
         loading = true
         say("Starting " .. it.name)
-        cmd("play", it.uri, list_kind .. "|" .. list_id .. "|" .. (it.at or 0))
+        cmd("play", it.uri, list_kind .. "|" .. list_id .. "|" .. (it.at or 0) .. "|" .. it.name .. "\31" .. (it.sub or ""))
     end
 end
 
@@ -995,7 +1127,7 @@ local function step_volume(delta: number)
     say(if next_v == 0 then "Volume Muted" else "Volume " .. math.floor(next_v + 0.5) .. "%")
 end
 
-local DOWN_TO = { [MORE] = PLAY, [PREV] = VOL, [PLAY] = VOL, [NEXT] = VOL, [VOL] = RADIO }
+local DOWN_TO = { [MORE] = PLAY, [STAR] = PLAY, [PREV] = VOL, [PLAY] = VOL, [NEXT] = VOL, [VOL] = RADIO }
 local UP_TO = { [PREV] = MORE, [PLAY] = MORE, [NEXT] = MORE, [VOL] = PLAY, [SHUFFLE] = VOL, [RADIO] = VOL, [REPEAT] = VOL, [LIST] = VOL }
 local function handle_player(up, down, left, right, ok)
     if pressed("BACKSPACE", "B") or hit("ESCAPE") or hit("X") then back() return end
@@ -1010,7 +1142,9 @@ local function handle_player(up, down, left, right, ok)
             step_volume(if right then 5 else -5)
             return
         end
-        if left and focus ~= PREV and focus ~= SHUFFLE and focus ~= MORE and focus ~= VOL then focus -= 1 end
+        if focus == MORE and left then focus = STAR return end
+        if focus == STAR and right then focus = MORE return end
+        if left and focus ~= STAR and focus ~= PREV and focus ~= SHUFFLE and focus ~= MORE and focus ~= VOL then focus -= 1 end
         if right and focus ~= NEXT and focus ~= LIST and focus ~= MORE and focus ~= VOL then focus += 1 end
         if down then focus = DOWN_TO[focus] or focus end
         if up then focus = UP_TO[focus] or focus end
@@ -1020,6 +1154,8 @@ local function handle_player(up, down, left, right, ok)
         step_volume(if (st.volume or 85) == 0 then 85 else -100)
     elseif focus == MORE then
         if st.apple and st.title ~= "" then open_sheet(st.title, st.artist or "", "station") else say("Nothing playing") end
+    elseif focus == STAR then
+        if st.apple and st.title ~= "" then mark(if st.favorite then "unfavorite" else "favorite", st.title, st.artist or "", "now", {}) else say("Nothing playing") end
     elseif focus == LIST then screen = "library"
     elseif focus == RADIO then
         local done = tune(not st.routed)
@@ -1105,8 +1241,12 @@ local function draw_sheet(X: number, Y: number, H: number)
             if it.id == "station" then icon_radio(X + 58 * u, Y + (ry + 34) * u, 32 * u, PINK)
             elseif it.id == "album" then icon_note(X + 58 * u, Y + (ry + 34) * u, 30 * u, PINK)
             elseif it.id == "artist" then icon_person(X + 58 * u, Y + (ry + 34) * u, 30 * u, PINK)
+            elseif it.id == "library" or it.id == "remove" then
+                rect(X + 46 * u, Y + (ry + 32.5) * u, 24 * u, 3 * u, PINK, 1.5 * u)
+                if not sheet.library then rect(X + 56.5 * u, Y + (ry + 22) * u, 3 * u, 24 * u, PINK, 1.5 * u) end
+            elseif it.id == "favorite" then icon_star(X + 58 * u, Y + (ry + 34) * u, 30 * u, PINK, sheet.favorite == true)
             elseif it.id == "refresh" then icon_sync(X + 58 * u, Y + (ry + 34) * u, 28 * u, SOFT) end
-            text(X + 92 * u, Y + (ry + 10) * u, it.label, TEXT, BODY)
+            text(X + 92 * u, Y + (ry + (if it.sub == "" then 18 else 10)) * u, it.label, if it.id == "sort" and it.by == sorted_by() then PINK else TEXT, BODY)
             if it.sub ~= "" then text(X + 92 * u, Y + (ry + 39) * u, fit(it.sub, SMALL, 376 * u), GREY, SMALL) end
         end
         if i < #sheet.items and not on and i + 1 ~= sheet.sel then
@@ -1225,6 +1365,10 @@ local guard=0
 function frame(dt,focusTile,closed,launch,phoneOpen)
     clock+=dt
     if day~=theme_day then set_theme(day==true) end
+    if saved_sort then
+        if SORTS[saved_sort] and saved_sort~="order" then sort_of.library=saved_sort end
+        saved_sort=nil
+    end
     toast_left=math.max(0,toast_left-dt)
     if tileOpen and closed and not launch then visible=false end
     if not visible and (hit(210) or launch or (focusTile and (pressed("ENTER","A") or hit("SPACE")))) then
