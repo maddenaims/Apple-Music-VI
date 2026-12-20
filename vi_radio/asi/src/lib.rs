@@ -84,7 +84,11 @@ pub fn our_dir() -> std::path::PathBuf {
 
 pub fn is_spotify_session(id: &str) -> bool {
     let id = id.to_ascii_lowercase();
-    id.starts_with("appleinc.applemusic_") || id.starts_with("appleinc.applemusicwin_") || matches!(id.as_str(), "applemusic.exe" | "applemusic" | "apple music")
+    id.starts_with("appleinc.applemusic_")
+        || id.starts_with("appleinc.applemusicwin_")
+        || id.ends_with("\\applemusic.exe")
+        || id.ends_with("\\amplibraryagent.exe")
+        || matches!(id.as_str(), "applemusic.exe" | "applemusic" | "apple music" | "amplibraryagent.exe")
 }
 
 /// Full path of this DLL.

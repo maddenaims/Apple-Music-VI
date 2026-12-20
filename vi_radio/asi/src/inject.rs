@@ -73,6 +73,8 @@ static SLOT: AtomicUsize = AtomicUsize::new(0);
 static CLONE: AtomicUsize = AtomicUsize::new(0);
 /// The capture thread writes into the ring (our station is on, Apple Music is lowered).
 static FEED: AtomicBool = AtomicBool::new(false);
+/// Set by push() when a packet is gated for being too loud (e.g. a brand-new session at 1.0), so lower() runs right away.
+static NEED_LOWER: AtomicBool = AtomicBool::new(false);
 /// gate.rs: silence from the next block on, whatever is queued.
 static HUSH: AtomicBool = AtomicBool::new(false);
 pub fn hush(on: bool) { HUSH.store(on, Ordering::Relaxed); }
@@ -288,8 +290,9 @@ pub fn push(data: Option<&[f32]>, frames: usize, now: f64) {
     if let Some(d) = data {
         let peak = d.iter().fold(0f32, |m, x| m.max(x.abs())) * comp;
         if peak > PEAK_MAX {
-            // the volume is ramping (or someone raised Apple Music): this would be painfully loud; hold a bit
+            // the volume is ramping (or someone raised Apple Music / new session opened): hold a bit and re-lower promptly
             GATED.fetch_add(1, Ordering::Relaxed);
+            NEED_LOWER.store(true, Ordering::Relaxed);
             HOLD_UNTIL.store((now + 0.3).to_bits(), Ordering::Relaxed);
             return;
         }
@@ -591,8 +594,9 @@ impl SpotifyVolume {
     pub fn tick(&mut self, on: bool, grace: bool, playing: bool) {
         if on {
             self.restore_due = None;
-            // (re)lower every 2 s at most: Apple Music makes its session when it starts playing, and a user may raise it
-            if self.last_check.map(|t| t.elapsed() < Duration::from_secs(2)).unwrap_or(false) && FEED.load(Ordering::Relaxed) { return; }
+            let urgent = NEED_LOWER.swap(false, Ordering::Relaxed);
+            // (re)lower every 2 s at most (or immediately if push() saw a loud/new session)
+            if !urgent && self.last_check.map(|t| t.elapsed() < Duration::from_secs(2)).unwrap_or(false) && FEED.load(Ordering::Relaxed) { return; }
             self.last_check = Some(Instant::now());
             unsafe { self.lower(playing); }
         } else if grace && self.saved.is_some() {

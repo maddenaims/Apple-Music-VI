@@ -307,9 +307,28 @@ pub fn beat() {
 pub fn scripts_dir() -> PathBuf {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
     DIR.get_or_init(|| unsafe {
+        let mut path = [0u16; 2048];
+        // Prefer the folder next to AppleMusicVI.asi itself (works even when ViceHook.dll sits in a parent folder).
+        let mut self_h = 0usize;
+        if crate::GetModuleHandleExW(
+            4 | 2, // GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT
+            scripts_dir as *const u16,
+            &mut self_h,
+        ) != 0
+            && self_h != 0
+        {
+            let n = GetModuleFileNameW(self_h as *mut c_void, path.as_mut_ptr(), path.len() as u32) as usize;
+            if n > 0 {
+                let mut dir = PathBuf::from(String::from_utf16_lossy(&path[..n]));
+                dir.pop();
+                let candidate = dir.join("AppleMusicVI");
+                if candidate.is_dir() {
+                    return candidate;
+                }
+            }
+        }
         let name: Vec<_> = "ViceHook.dll".encode_utf16().chain([0]).collect();
         let h = GetModuleHandleW(name.as_ptr());
-        let mut path = [0u16; 2048];
         let n = GetModuleFileNameW(h, path.as_mut_ptr(), path.len() as u32) as usize;
         let mut dir = PathBuf::from(String::from_utf16_lossy(&path[..n]));
         dir.pop();

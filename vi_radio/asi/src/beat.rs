@@ -18,7 +18,7 @@ use windows::core::{implement, Interface, Ref, HRESULT, IUnknown};
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Media::Audio::*;
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
-use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, IAgileObject, IAgileObject_Impl, COINIT_MULTITHREADED};
+use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, IAgileObject, IAgileObject_Impl, CLSCTX_ALL, COINIT_MULTITHREADED};
 use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
 use windows_sys::Win32::System::Threading::{CreateEventW, GetCurrentThreadId, OpenProcess, SetEvent, WaitForSingleObject, PROCESS_SYNCHRONIZE};
@@ -175,9 +175,52 @@ fn run() {
     unsafe { CoUninitialize(); }
 }
 
-/// The AppleMusic.exe whose parent is not a AppleMusic.exe (its tree holds the audio).
+/// Pick the best Apple Music process to capture: prefer one with an active WASAPI audio session,
+/// then any existing audio session, then root AMPLibraryAgent.exe, then root AppleMusic.exe.
+fn pick_audio_pid(procs: &[(u32, u32, bool)], sessions: &[(u32, bool)]) -> Option<u32> {
+    for want_active in [true, false] {
+        for want_agent in [true, false] {
+            if let Some(&(pid, _, _)) = procs.iter().find(|&&(p, _, is_agent)| {
+                is_agent == want_agent && sessions.iter().any(|&(sp, act)| sp == p && (!want_active || act))
+            }) {
+                return Some(pid);
+            }
+        }
+    }
+    for want_agent in [true, false] {
+        let group: Vec<(u32, u32)> = procs.iter().filter(|&&(_, _, a)| a == want_agent).map(|&(p, pp, _)| (p, pp)).collect();
+        if let Some(&(p, _)) = group.iter().find(|(_, parent)| !group.iter().any(|(pid, _)| pid == parent)) {
+            return Some(p);
+        }
+    }
+    None
+}
+
+/// Query WASAPI active render endpoints for audio sessions belonging to `pids`: returns `(pid, is_active)`.
+unsafe fn audio_session_states(pids: &[u32]) -> Vec<(u32, bool)> {
+    let mut out = Vec::new();
+    if pids.is_empty() { return out; }
+    let Ok(en) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) else { return out };
+    let Ok(col) = en.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) else { return out };
+    for i in 0..col.GetCount().unwrap_or(0) {
+        let Ok(dev) = col.Item(i) else { continue };
+        let Ok(mgr) = dev.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else { continue };
+        let Ok(se) = mgr.GetSessionEnumerator() else { continue };
+        for j in 0..se.GetCount().unwrap_or(0) {
+            let Ok(c) = se.GetSession(j) else { continue };
+            let Ok(c2) = c.cast::<IAudioSessionControl2>() else { continue };
+            let pid = c2.GetProcessId().unwrap_or(0);
+            if !pids.contains(&pid) { continue; }
+            let active = c.GetState().map(|s| s == AudioSessionStateActive).unwrap_or(false);
+            out.push((pid, active));
+        }
+    }
+    out
+}
+
+/// The Apple Music process that owns (or will own) the audio output.
 fn spotify_root() -> Option<u32> {
-    let mut procs: Vec<(u32, u32)> = Vec::new();
+    let mut procs: Vec<(u32, u32, bool)> = Vec::new();
     unsafe {
         let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if snap as isize == -1 { return None; }
@@ -188,23 +231,18 @@ fn spotify_root() -> Option<u32> {
             let n = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
             let name = String::from_utf16_lossy(&e.szExeFile[..n]);
             if name.eq_ignore_ascii_case("AMPLibraryAgent.exe") {
-                procs.push((e.th32ProcessID, e.th32ParentProcessID));
+                procs.push((e.th32ProcessID, e.th32ParentProcessID, true));
+            } else if name.eq_ignore_ascii_case("AppleMusic.exe") {
+                procs.push((e.th32ProcessID, e.th32ParentProcessID, false));
             }
             ok = Process32NextW(snap, &mut e) != 0;
         }
-        if procs.is_empty() {
-            ok = Process32FirstW(snap, &mut e) != 0;
-            while ok {
-                let n = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
-                if String::from_utf16_lossy(&e.szExeFile[..n]).eq_ignore_ascii_case("AppleMusic.exe") {
-                    procs.push((e.th32ProcessID, e.th32ParentProcessID));
-                }
-                ok = Process32NextW(snap, &mut e) != 0;
-            }
-        }
         CloseHandle(snap);
+        if procs.is_empty() { return None; }
+        let pids: Vec<u32> = procs.iter().map(|&(p, _, _)| p).collect();
+        let sessions = audio_session_states(&pids);
+        pick_audio_pid(&procs, &sessions)
     }
-    procs.iter().find(|(_, parent)| !procs.iter().any(|(p, _)| p == parent)).map(|(p, _)| *p)
 }
 
 /// Shared by the waiting capture thread and the COM completion handler. A late callback still owns a valid event.
@@ -302,8 +340,21 @@ unsafe fn capture_with(pid: u32, proc_h: usize, ev: usize, dsp: &mut Dsp) -> Res
     let mut mono: Vec<f32> = Vec::with_capacity(4096);
     let mut stereo: Vec<f32> = Vec::with_capacity(8192);
     let mut around = Around::new(crate::inject::capture_gain(), crate::inject::volume_gen());
+    let mut last_sound = Instant::now() - Duration::from_secs(2); // allow an immediate switch if another pid already plays
+    let mut last_recheck = Instant::now();
     while !STOP.load(Ordering::SeqCst) {
         if WaitForSingleObject(proc_h as _, 0) == WAIT_OBJECT_0 { log("beat: Apple Music exited"); break; }
+        if last_recheck.elapsed() >= Duration::from_secs(2) {
+            last_recheck = Instant::now();
+            if last_sound.elapsed() >= Duration::from_millis(1500) {
+                if let Some(better) = spotify_root() {
+                    if better != pid {
+                        log(&format!("beat: switching audio capture from pid {pid} to pid {better}"));
+                        break;
+                    }
+                }
+            }
+        }
         WaitForSingleObject(ev as _, 100);
         loop {
             let n = match cap.GetNextPacketSize() { Ok(n) => n, Err(e) => { res = Err(format!("GetNextPacketSize: {e}")); break; } };
@@ -321,6 +372,7 @@ unsafe fn capture_with(pid: u32, proc_h: usize, ev: usize, dsp: &mut Dsp) -> Res
             } else {
                 let s = std::slice::from_raw_parts(data as *const f32, frames as usize * 2);
                 clean_samples(s, &mut stereo);
+                if stereo.iter().any(|&x| x.abs() > 1e-8) { last_sound = Instant::now(); }
                 mono.extend(stereo.chunks_exact(2).map(|c| (c[0] * 0.5 + c[1] * 0.5) * comp));
                 around_line = around.push(Some(&stereo), frames as usize, comp, crate::inject::volume_gen());
                 crate::inject::push(Some(&stereo), frames as usize, now);
@@ -475,6 +527,16 @@ mod recovery_tests {
             panic!("simulated capture failure");
         });
         assert!(!ready.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn picks_active_audio_session_over_idle_process() {
+        let procs = [(100, 1, false), (200, 1, true), (300, 1, true)];
+        assert_eq!(pick_audio_pid(&procs, &[]), Some(200));
+        assert_eq!(pick_audio_pid(&procs, &[(300, false)]), Some(300));
+        assert_eq!(pick_audio_pid(&procs, &[(300, false), (100, true)]), Some(100));
+        assert_eq!(pick_audio_pid(&[(100, 1, false)], &[]), Some(100));
+        assert_eq!(pick_audio_pid(&[(100, 1, false), (200, 1, true)], &[]), Some(200));
     }
 
     #[test]

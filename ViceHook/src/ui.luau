@@ -1371,7 +1371,7 @@ function frame(dt,focusTile,closed,launch,phoneOpen)
     end
     toast_left=math.max(0,toast_left-dt)
     if tileOpen and closed and not launch then visible=false end
-    if not visible and (hit(210) or launch or (focusTile and (pressed("ENTER","A") or hit("SPACE")))) then
+    if not visible and (hit(250) or launch or (focusTile and (pressed("ENTER","A") or hit("SPACE")))) then
         visible=not visible
         tileOpen=focusTile or launch or phoneOpen
         opened=clock
@@ -1379,7 +1379,7 @@ function frame(dt,focusTile,closed,launch,phoneOpen)
         screen="player" focus=PLAY poll_left=0 toast_left=0 picking=false in_found=false sheet=nil trail={}
     elseif visible and back_held then -- held down: out of the app from any page (the .asi then lets the phone have it)
         visible=false sheet=nil
-    elseif visible and hit(210) then
+    elseif visible and hit(250) then
         visible=false sheet=nil
     elseif visible and not (clock<guard and (launch or pressed("ENTER","A"))) then handle_input() end
     if visible and phoneOpen and not tileOpen then tileOpen=true opened=clock end

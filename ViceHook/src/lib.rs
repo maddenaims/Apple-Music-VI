@@ -116,8 +116,14 @@ fn log(s: &str) {
 /// The arrow keys held now (bit 0 left, 1 up, 2 right, 3 down), for the repeat.
 static ARROWS: AtomicU64 = AtomicU64::new(0);
 static ESCAPE: AtomicBool = AtomicBool::new(false);
+/// Internal key code used only by the mod's own controller chords (D-pad Up + R3, L1 + R1 + D-pad Up).
+/// Never 210 (0xD2 = VK_GAMEPAD_RIGHT_THUMBSTICK_BUTTON), which ViceHook sends on a plain right-stick click.
+const SHORTCUT_KEY: u32 = 250;
 /// Circle (B) or Escape down this long leaves the app from any page; Circle then puts the phone away too.
 const BACK_HELD_MS: u128 = 600;
+fn trigger_shortcut() {
+    KEYS[SHORTCUT_KEY as usize / 64].fetch_or(1 << (SHORTCUT_KEY % 64), Relaxed);
+}
 extern "C" fn input(k: u32, _: u16, _: u8, _: i32, _: i32, was: i32, up: i32) {
     if (37..=40).contains(&k) {
         if up != 0 {
@@ -129,10 +135,11 @@ extern "C" fn input(k: u32, _: u16, _: u8, _: i32, _: i32, was: i32, up: i32) {
     if k == 27 {
         ESCAPE.store(up == 0, Relaxed);
     }
-    if k >= 256 || was != 0 || up != 0 {
+    // Never accept VK_GAMEPAD_RIGHT_THUMBSTICK_BUTTON (210) or our internal shortcut code from the keyboard hook.
+    if k >= 256 || k == 210 || k == SHORTCUT_KEY || was != 0 || up != 0 {
         return;
     }
-    if k == 210 || ACTIVE.load(Relaxed) || (focus_recent() && matches!(k, 13 | 32 | 195)) {
+    if ACTIVE.load(Relaxed) || (focus_recent() && matches!(k, 13 | 32 | 195)) {
         KEYS[k as usize / 64].fetch_or(1 << (k % 64), Relaxed);
     }
 }
@@ -274,6 +281,8 @@ unsafe fn start() {
         if GetModuleHandleW(name.as_ptr()).is_null() && LoadLibraryW(name.as_ptr()) == 0 {
             log("Radio unavailable, desktop mode")
         }
+    } else {
+        log(&format!("AppleRadio.dll not found at {}", file.display()));
     }
     start_covers();
     display::init();
@@ -295,6 +304,18 @@ fn opens(was: u16, now: u16) -> bool {
 fn d_pad_up_and_r3_open_the_app_once() {
     assert!(opens(0x1, 0x81) && opens(0x80, 0x81) && opens(0, 0x81));
     assert!(!opens(0x81, 0x81) && !opens(0, 0x80) && !opens(0, 0x1) && !opens(0, 0x82));
+}
+#[test]
+fn plain_r3_vk_210_never_opens_the_app() {
+    for m in &KEYS {
+        m.store(0, Relaxed);
+    }
+    ACTIVE.store(false, Relaxed);
+    input(210, 1, 0, 0, 0, 0, 0);
+    assert_eq!(KEYS[210 / 64].load(Relaxed) & (1 << (210 % 64)), 0);
+    assert_eq!(KEYS[SHORTCUT_KEY as usize / 64].load(Relaxed) & (1 << (SHORTCUT_KEY % 64)), 0);
+    trigger_shortcut();
+    assert_ne!(KEYS[SHORTCUT_KEY as usize / 64].swap(0, Relaxed) & (1 << (SHORTCUT_KEY % 64)), 0);
 }
 fn value(l: &Lua, j: &Json) -> Result<Value> {
     Ok(match j {
@@ -535,7 +556,7 @@ fn run() -> Result<()> {
         let chord = buttons & 0x301 == 0x301;
         if quick || (chord && pad & 0x301 != 0x301) {
             log("Controller shortcut");
-            input(210, 1, 0, 0, 0, 0, 0);
+            trigger_shortcut();
         }
         if !chord && !quick {
             for (mask, vk) in [
