@@ -42,6 +42,8 @@ local screen = "player" -- player | library | results | search
 local PREV, PLAY, NEXT, SHUFFLE, RADIO, REPEAT, LIST, MORE, VOL = 1, 2, 3, 4, 5, 6, 7, 8, 9
 local focus = PLAY
 local sheet: any = nil
+local page: any = nil -- what an album's or artist's page says about itself (type, name, sub, more)
+local trail: { any } = {} -- the screens that led to it, for back
 local toast = ""
 local toast_left = 0.0
 local poll_left = 0.0
@@ -355,6 +357,10 @@ local function icon_note(cx, cy, s, c)
     rect(cx - s * 0.43, cy + s * 0.20, s * 0.30, s * 0.23, c, s * 0.11)
     rect(cx + s * 0.11, cy + s * 0.08, s * 0.30, s * 0.23, c, s * 0.11)
 end
+local function icon_person(cx, cy, s, c)
+    rect(cx - s * 0.20, cy - s * 0.46, s * 0.40, s * 0.40, c, s * 0.20)
+    rect(cx - s * 0.40, cy + s * 0.04, s * 0.80, s * 0.42, c, s * 0.20)
+end
 local function icon_search(cx, cy, s, c)
     local r = s * 0.34
     outline(cx - s * 0.46, cy - s * 0.46, 2 * r, 2 * r, c[1], c[2], c[3], c[4], r, 3 * unit)
@@ -525,7 +531,7 @@ local function draw_library(X: number, Y: number, H: number)
     end
 end
 
-local function has_letters(): boolean return #rows > 30 and list_kind ~= "playlists" end
+local function has_letters(): boolean return #rows > 30 and list_kind ~= "playlists" and list_kind ~= "catalog" end
 local function art_key(it: any): string return it.name .. "\31" .. (it.sub or "") end
 local ROW = 70
 local shown_first, shown_last = 1, 0
@@ -551,14 +557,31 @@ local function draw_results(X: number, Y: number, H: number)
     local u = unit
     local bottom = draw_bottom(X, Y, H)
     chevron(X + 22 * u, Y + 38 * u, 10 * u, PINK, true)
-    text(X + 40 * u, Y + 19 * u, if list_kind == "playlist" then "Playlists" elseif list_kind == "catalog" then "Search" else "Library", PINK, BODY)
+    text(X + 40 * u, Y + 19 * u, if list_kind == "playlist" then "Playlists" elseif list_kind == "catalog" and #trail > 0 then fit(trail[#trail].from, BODY, 300 * u) else "Library", PINK, BODY)
     if not list_done and #rows > 0 and list_total > 0 then
         text(X + 488 * u, Y + 24 * u, "Loading " .. #rows .. " of " .. list_total, GREY, SMALL, 2)
     elseif #rows > 0 then
         text(X + 488 * u, Y + 24 * u, sel .. " of " .. #rows, GREY, SMALL, 2)
     end
-    text(X + 24 * u, Y + 56 * u, fit(list_name, LARGE, 464 * u), TEXT, LARGE)
     local top = 128
+    if list_kind == "catalog" and page and page.type == "album" then
+        top = 188
+        local one = rows[1]
+        local file = if one then one.art or art[art_key(one)] else nil
+        if file == nil or not image(themed(file), X + 24 * u, Y + 66 * u, 108 * u, 108 * u, 1) then
+            rect(X + 24 * u, Y + 66 * u, 108 * u, 108 * u, CARD, 12 * u)
+            icon_note(X + 78 * u, Y + 120 * u, 48 * u, GREY)
+        end
+        text(X + 148 * u, Y + 66 * u, fit(list_name, TITLE, 340 * u), TEXT, TITLE)
+        text(X + 148 * u, Y + 106 * u, fit(page.sub or "", BODY, 340 * u), PINK, BODY)
+        text(X + 148 * u, Y + 144 * u, fit(page.more or "", SMALL, 340 * u), GREY, SMALL)
+    elseif list_kind == "catalog" and page then
+        top = 152
+        text(X + 24 * u, Y + 56 * u, fit(list_name, LARGE, 464 * u), TEXT, LARGE)
+        text(X + 26 * u, Y + 114 * u, fit(page.sub or "", SMALL, 464 * u), GREY, SMALL)
+    else
+        text(X + 24 * u, Y + 56 * u, fit(list_name, LARGE, 464 * u), TEXT, LARGE)
+    end
     local n = math.max(1, math.floor((bottom - top) / ROW))
     local strip = has_letters()
     local right = if strip then 468 else 490
@@ -669,6 +692,7 @@ on("apple:list", function(p)
     if screen ~= "results" or list_kind ~= p.kind or list_id ~= (p.id or "") then return end
     local was = rows[sel]
     rows = p.items or {}
+    if p.page then page, list_name = p.page, p.page.name or list_name end
     list_total, list_done = p.total or #rows, p.done ~= false
     loading = false
     if was and sel > 1 then -- more songs came in: stay on the same one
@@ -761,25 +785,46 @@ local function back()
         if list_kind == "playlist" then
             open_list("playlists", "", "Playlists")
             cmd("list", "playlists")
-        elseif list_kind == "catalog" then
-            screen = "search"
-            in_found = #found > 0
+        elseif list_kind == "catalog" and #trail > 0 then
+            local t = table.remove(trail)
+            screen, in_found, picking, loading, page = t.screen, t.in_found, false, false, t.page
+            rows, sel, list_kind, list_id, list_name = t.rows, t.sel, t.kind, t.id, t.name
+            list_total, list_done, art_for = t.total, t.done, ""
+            index_letters()
+            -- it was still being read: its songs no longer came here, so ask again
+            if screen == "results" and not list_done then cmd("list", list_kind, list_id) end
         else screen = "library" end
     elseif screen == "search" and in_found then in_found = false
     elseif screen == "library" then visible = false
     else screen = "library" end
 end
+-- An album's or artist's page; back returns to where it was opened. `id` can be empty: it is then found by the song.
+local function open_page(kind: string, id: string, name: string, title: string, artist: string)
+    local from = if screen == "player" then "Now Playing" elseif screen == "search" then "Search" else list_name
+    table.insert(trail, { screen = screen, in_found = in_found, rows = rows, sel = sel, kind = list_kind, id = list_id,
+        name = list_name, total = list_total, done = list_done, page = page, from = from })
+    local key = kind .. "\31" .. id .. "\31" .. title .. "\31" .. artist
+    open_list("catalog", key, name)
+    page = { type = kind, name = name, sub = "", more = "" }
+    cmd("page", key)
+end
 local function switch_tab(d: number)
+    trail = {}
     local at = if screen == "player" then 1 elseif screen == "search" then 3 else 2
     screen = TABS[(at - 1 + d) % 3 + 1][1]
     if screen == "player" then focus = PLAY end
 end
 
-local function open_sheet(title: string, artist: string, mode: string, uri: string?, kind: string?, at: number?, can_refresh: boolean?)
+local function open_sheet(title: string, artist: string, mode: string, uri: string?, kind: string?, at: number?, can_refresh: boolean?, it: any)
     local items: { any } = { { id = "station", label = "Create Station", sub = "Go to " .. title .. " Radio" } }
+    local here = if screen == "results" and list_kind == "catalog" and page then page.type else ""
+    local who = string.match(artist, "^(.-) \u{2014} ") or artist
+    if here ~= "album" then table.insert(items, { id = "album", label = "Go to Album", sub = string.match(artist, " \u{2014} (.+)$") or "See all its songs" }) end
+    if here ~= "artist" then table.insert(items, { id = "artist", label = "Go to Artist", sub = who }) end
     if can_refresh then table.insert(items, { id = "refresh", label = "Refresh List", sub = "Reload from Apple Music" }) end
     table.insert(items, { id = "cancel", label = "Cancel", sub = "" })
-    sheet = { title = title, artist = artist or "", mode = mode, uri = uri or "", kind = kind or "", at = at or 0, items = items, sel = 1 }
+    sheet = { title = title, artist = artist or "", mode = mode, uri = uri or "", kind = kind or "", at = at or 0, items = items, sel = 1,
+        album_id = if it and it.kind == "song" then string.match(it.uri or "", "^(%d+)/") or "" else "", artist_id = if it then it.artist or "" else "", who = who }
 end
 
 local function handle_sheet(up, down, ok)
@@ -799,6 +844,8 @@ local function handle_sheet(up, down, ok)
         else
             cmd("station", cur.title, cur.artist)
         end
+    elseif item.id == "album" then open_page("album", cur.album_id, "Album", cur.title, cur.artist)
+    elseif item.id == "artist" then open_page("artist", cur.artist_id, cur.who, cur.title, cur.artist)
     elseif item.id == "refresh" then
         local kind = list_kind
         open_list(kind, list_id, list_name)
@@ -825,18 +872,16 @@ local function handle_search(up, down, left, right)
             if it.kind == "album" or it.kind == "artist" then
                 say("Open " .. it.name .. " to pick a song")
             else
-                open_sheet(it.name, it.sub or "", "station")
+                open_sheet(it.name, it.sub or "", "station", nil, nil, nil, false, it)
             end
             return
         end
         if pressed("ENTER", "A") and it and not loading then
             if it.kind == "album" then
-                open_list("catalog", it.uri, it.name)
-                cmd("album", it.uri, it.name)
+                open_page("album", it.uri, it.name, "", "")
                 return
             elseif it.kind == "artist" then
-                open_list("catalog", it.uri, it.name)
-                cmd("artist", it.uri, it.name)
+                open_page("artist", it.uri, it.name, "", "")
                 return
             end
             if request_audio() == "blocked" then return end
@@ -902,9 +947,9 @@ local function handle_results(up, down, left, right, ok)
             return
         end
         for v = 0x41, 0x5A do if hit(v) then go_letter(v - 64) end end
-    elseif right and (repeats or 0) == 0 and it and list_kind ~= "playlists" and list_kind ~= "local" then
+    elseif right and (repeats or 0) == 0 and it and list_kind ~= "playlists" and list_kind ~= "local" and it.kind ~= "album" then
         if list_kind == "catalog" then
-            open_sheet(it.name, it.sub or "", "station")
+            open_sheet(it.name, it.sub or "", "station", nil, nil, nil, false, it)
         else
             open_sheet(it.name, it.sub or "", "stationat", it.uri, list_kind, it.at or 0, true)
         end
@@ -912,7 +957,7 @@ local function handle_results(up, down, left, right, ok)
     end
     if (hit("SPACE") or hit("Y")) and list_kind ~= "local" then
         if it and list_kind == "catalog" then
-            open_sheet(it.name, it.sub or "", "station")
+            if it.kind ~= "album" then open_sheet(it.name, it.sub or "", "station", nil, nil, nil, false, it) end
         elseif it and list_kind ~= "playlists" then
             open_sheet(it.name, it.sub or "", "stationat", it.uri, list_kind, it.at or 0, true)
         elseif hit("Y") and list_kind ~= "catalog" then
@@ -929,6 +974,7 @@ local function handle_results(up, down, left, right, ok)
     elseif list_kind == "playlists" then
         open_list("playlist", it.uri, it.name)
         cmd("list", "playlist", it.uri)
+    elseif it.kind == "album" then open_page("album", it.uri, it.name, "", "")
     elseif list_kind == "catalog" then
         if request_audio() == "blocked" then return end
         loading = true
@@ -1057,6 +1103,8 @@ local function draw_sheet(X: number, Y: number, H: number)
             text(X + 256 * u, Y + (ry + 18) * u, it.label, PINK, BODY, 1)
         else
             if it.id == "station" then icon_radio(X + 58 * u, Y + (ry + 34) * u, 32 * u, PINK)
+            elseif it.id == "album" then icon_note(X + 58 * u, Y + (ry + 34) * u, 30 * u, PINK)
+            elseif it.id == "artist" then icon_person(X + 58 * u, Y + (ry + 34) * u, 30 * u, PINK)
             elseif it.id == "refresh" then icon_sync(X + 58 * u, Y + (ry + 34) * u, 28 * u, SOFT) end
             text(X + 92 * u, Y + (ry + 10) * u, it.label, TEXT, BODY)
             if it.sub ~= "" then text(X + 92 * u, Y + (ry + 39) * u, fit(it.sub, SMALL, 376 * u), GREY, SMALL) end
@@ -1173,7 +1221,7 @@ function frame(dt,focusTile,closed,launch,phoneOpen)
         tileOpen=focusTile or launch or phoneOpen
         opened=clock
         guard=if tileOpen then clock+0.20 else clock
-        screen="player" focus=PLAY poll_left=0 toast_left=0 picking=false in_found=false sheet=nil
+        screen="player" focus=PLAY poll_left=0 toast_left=0 picking=false in_found=false sheet=nil trail={}
     elseif visible and back_held then -- held down: out of the app from any page (the .asi then lets the phone have it)
         visible=false sheet=nil
     elseif visible and hit(210) then

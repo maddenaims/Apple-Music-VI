@@ -54,6 +54,14 @@ if ($Build -or $Install) {
     Push-Location ViceHook
     Invoke-Tool 'LibraryReader' { .\build-reader.ps1 } | Out-Null
     Invoke-Tool 'AppleMusicVI.asi' { cargo build --release } | Out-Null
+    # the tests load ViceHook.dll: the stand-in for it
+    Push-Location mock
+    Invoke-Tool 'the stand-in for the game' { rustc --edition 2021 -O --crate-type cdylib -A warnings host.rs -o ViceHook.dll } | Out-Null
+    Pop-Location
+    $path = $env:PATH
+    $env:PATH = "$root\ViceHook\mock;$path"
+    Invoke-Tool 'AppleMusicVI tests' { cargo test --release } | Select-String 'test result: \w+\. [1-9]' | Write-Host
+    $env:PATH = $path
     Pop-Location
     Push-Location vi_radio\asi
     Invoke-Tool 'AppleRadio.dll' { cargo build --release } | Out-Null

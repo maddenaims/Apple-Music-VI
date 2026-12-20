@@ -64,12 +64,12 @@ pub fn handle(cmd: &str, v: &Value) -> Result<(), &'static str> {
         crate::covers::ask(&region, q);
         return Ok(());
     }
-    if cmd == "album" || cmd == "artist" {
-        let mut items = lookup_tracks(&region, q, cmd)?;
+    if cmd == "page" {
+        let (page, mut items) = page(&region, q)?;
         crate::covers::attach(&mut items);
         emit(
             "apple:list",
-            &json!({"kind":"catalog","id":q,"items":items}).to_string(),
+            &json!({"kind":"catalog","id":q,"page":page,"items":items}).to_string(),
         );
         return Ok(());
     }
@@ -129,6 +129,7 @@ fn parse_song(r: &Value) -> Option<Value> {
         "sub": artist,
         "time": time,
         "uri": format!("{album}/{song}"),
+        "artist": r["artistId"].as_u64().unwrap_or(0).to_string(),
         "pic": r["artworkUrl100"].as_str().unwrap_or(""),
         "kind": "song"
     }))
@@ -225,22 +226,120 @@ fn search(region: &str, term: &str, filter: &str) -> Result<Vec<Value>, &'static
     out.extend(songs);
     Ok(out)
 }
-fn lookup_tracks(region: &str, id: &str, kind: &str) -> Result<Vec<Value>, &'static str> {
-    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
-        return Err("Invalid catalog item");
+/// The song a list row or Now Playing names, in the catalog: its album's and its artist's number. `who` can carry the
+/// album too ("Artist — Album", as Apple Music for Windows reports it), which then decides between releases.
+fn find_song(j: &Value, title: &str, who: &str) -> Option<(u64, u64)> {
+    use crate::covers::plain;
+    let (artist, album) = who.split_once(" \u{2014} ").unwrap_or((who, ""));
+    let (t, a, al) = (plain(title), plain(artist), plain(release(album).1));
+    j["results"]
+        .as_array()?
+        .iter()
+        .filter_map(|r| {
+            let (rt, ra) = (
+                plain(r["trackName"].as_str()?),
+                plain(r["artistName"].as_str()?),
+            );
+            if a.is_empty() || ra.is_empty() || !(ra.contains(&a) || a.contains(&ra)) {
+                return None;
+            }
+            let near = if rt == t {
+                0
+            } else if rt.starts_with(&t) || t.starts_with(&rt) {
+                2
+            } else {
+                return None;
+            };
+            let rl = plain(release(r["collectionName"].as_str().unwrap_or("")).1);
+            let other = (!al.is_empty() && rl != al) as u32;
+            Some((near + other, r["collectionId"].as_u64()?, r["artistId"].as_u64()?))
+        })
+        .min_by_key(|x| x.0)
+        .map(|x| (x.1, x.2))
+}
+/// "Alive - Single" is the single "Alive".
+fn release(name: &str) -> (&'static str, &str) {
+    if let Some(n) = name.strip_suffix(" - Single") {
+        ("Single", n)
+    } else if let Some(n) = name.strip_suffix(" - EP") {
+        ("EP", n)
+    } else {
+        ("Album", name)
     }
-    let limit = if kind == "artist" { "&limit=25" } else { "&limit=50" };
-    let url = format!(
-        "https://itunes.apple.com/lookup?id={id}&country={region}&entity=song{limit}"
-    );
-    let j = itunes_get(&url)?;
-    Ok(j["results"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|r| r["wrapperType"].as_str() == Some("track"))
+}
+/// An album's or artist's page. `q`: "album" or "artist", its number ("" = find it), title and artist, split by 0x1f.
+fn page(region: &str, q: &str) -> Result<(Value, Vec<Value>), &'static str> {
+    let f: Vec<&str> = q.split('\u{1f}').collect();
+    let &[kind, id, title, who] = f.as_slice() else {
+        return Err("Invalid catalog item");
+    };
+    let id = match id.parse::<u64>() {
+        Ok(n) if n > 0 => n,
+        _ => {
+            let artist = who.split(" \u{2014} ").next().unwrap_or(who);
+            let url = format!(
+                "https://itunes.apple.com/search?country={region}&media=music&entity=song&limit=25&term={}",
+                encode(&format!("{title} {artist}"))
+            );
+            let (album, artist) = find_song(&itunes_get(&url)?, title, who)
+                .ok_or("Not in the Apple Music catalog")?;
+            if kind == "album" { album } else { artist }
+        }
+    };
+    let look = |what: &str| {
+        itunes_get(&format!(
+            "https://itunes.apple.com/lookup?id={id}&country={region}&entity={what}"
+        ))
+    };
+    let year = |r: &Value| r["releaseDate"].as_str().unwrap_or("").chars().take(4).collect::<String>();
+    if kind == "album" {
+        let j = look("song&limit=200")?;
+        let all = j["results"].as_array().ok_or("Invalid catalog response")?;
+        let head = all.iter().find(|r| r["wrapperType"] == "collection").ok_or("Album not available")?;
+        let mut songs: Vec<&Value> = all.iter().filter(|r| r["wrapperType"] == "track").collect();
+        songs.sort_by_key(|r| (r["discNumber"].as_u64(), r["trackNumber"].as_u64()));
+        let items: Vec<Value> = songs.into_iter().filter_map(parse_song).collect();
+        let (what, name) = release(head["collectionName"].as_str().unwrap_or(""));
+        let count = format!("{} song{}", items.len(), if items.len() == 1 { "" } else { "s" });
+        return Ok((
+            json!({"type":"album","name":name,"sub":head["artistName"],"more":format!("{what} \u{b7} {} \u{b7} {count}", year(head))}),
+            items,
+        ));
+    }
+    let j = look("song&limit=30")?;
+    let all = j["results"].as_array().ok_or("Invalid catalog response")?;
+    let head = all.iter().find(|r| r["wrapperType"] == "artist").ok_or("Artist not available")?;
+    let mut seen = std::collections::HashSet::new();
+    let mut items: Vec<Value> = all
+        .iter()
+        .filter(|r| r["wrapperType"] == "track")
         .filter_map(parse_song)
-        .collect())
+        .filter(|s| seen.insert(crate::covers::plain(s["name"].as_str().unwrap_or(""))))
+        .take(20)
+        .collect();
+    // the page is still worth showing when only the albums fail
+    if let Ok(j) = look("album&limit=60") {
+        let mut albums: Vec<&Value> = j["results"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|r| r["wrapperType"] == "collection")
+            .collect();
+        albums.sort_by(|a, b| b["releaseDate"].as_str().cmp(&a["releaseDate"].as_str()));
+        items.extend(albums.into_iter().filter_map(|r| {
+            let mut v = parse_album(r, false)?;
+            let full = v["name"].as_str()?.to_owned();
+            let (what, name) = release(&full);
+            v["name"] = json!(name);
+            v["sub"] = json!(format!("{what} \u{b7} {}", year(r)));
+            Some(v)
+        }));
+    }
+    let genre = head["primaryGenreName"].as_str().unwrap_or("Artist");
+    Ok((
+        json!({"type":"artist","name":head["artistName"],"sub":"Top Songs and Albums","more":genre}),
+        items,
+    ))
 }
 /// Why LibraryReader.exe gave up, for the player.
 pub fn reason(code: Option<i32>) -> &'static str {
@@ -312,7 +411,28 @@ fn identifiers() {
 #[test]
 #[ignore]
 fn public_search() {
-    let rows = search("us", "jazz").unwrap();
+    let rows = search("us", "jazz", "songs").unwrap();
     assert!(!rows.is_empty());
     println!("Apple catalog returned {} tracks", rows.len());
+}
+#[test]
+fn finds_the_right_release() {
+    let j = json!({"results":[
+        {"trackName":"Alive","artistName":"Cover Band","collectionName":"Surrender","collectionId":1,"artistId":9},
+        {"trackName":"Alive","artistName":"The Artist","collectionName":"Alive - Single","collectionId":2,"artistId":7},
+        {"trackName":"Alive","artistName":"The Artist","collectionName":"Surrender","collectionId":3,"artistId":7}]});
+    assert_eq!(find_song(&j, "Alive", "The Artist \u{2014} Surrender"), Some((3, 7)));
+    assert_eq!(find_song(&j, "Alive", "The Artist \u{2014} Alive - Single"), Some((2, 7)));
+    assert_eq!(find_song(&j, "Alive", "The Artist"), Some((2, 7)));
+    assert_eq!(find_song(&j, "Alive", "Nobody"), None);
+}
+#[test]
+#[ignore]
+fn public_pages() {
+    let (p, songs) = page("us", "album\u{1f}\u{1f}Alive\u{1f}R\u{dc}F\u{dc}S DU SOL \u{2014} Surrender").unwrap();
+    println!("{p} {}", songs.len());
+    assert_eq!(p["name"], "Surrender");
+    let (p, items) = page("us", &format!("artist\u{1f}{}\u{1f}\u{1f}", songs[0]["artist"].as_str().unwrap())).unwrap();
+    println!("{p} {} {}", items.len(), items.last().unwrap());
+    assert!(items[0]["kind"] == "song" && items.last().unwrap()["kind"] == "album");
 }

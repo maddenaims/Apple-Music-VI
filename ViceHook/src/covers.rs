@@ -23,7 +23,7 @@ const BURST: usize = 12;
 const APART: Duration = Duration::from_millis(3200);
 const MAX_BYTES: u64 = 1 << 20;
 
-fn plain(s: &str) -> String {
+pub fn plain(s: &str) -> String {
     s.chars()
         .filter(|c| c.is_alphanumeric())
         .flat_map(char::to_lowercase)

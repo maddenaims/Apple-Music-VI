@@ -22,7 +22,7 @@ pub fn worker(rx: Receiver<String>) {
         let cmd = v["cmd"].as_str().unwrap_or("");
         if matches!(
             cmd,
-            "search" | "album" | "artist" | "list" | "sync" | "open" | "play" | "art" | "station" | "stationat"
+            "search" | "page" | "list" | "sync" | "open" | "play" | "art" | "station" | "stationat"
         ) {
             // starting a song or station needs the window a running list read is scrolling through: it goes on afterwards
             let paused = matches!(cmd, "play" | "open" | "station" | "stationat").then(crate::lists::cancel).flatten();
