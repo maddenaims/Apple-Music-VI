@@ -283,8 +283,18 @@ unsafe fn start() {
         "Phone v3: watcher={watch}, tile={tile}, music icon={MUSIC_ICON:#x}"
     ));
     if !tile {
-        showNotification(c("Apple Music: L1 + R1 + D-pad Up to open").as_ptr())
+        showNotification(c("Apple Music: D-pad Up + R3 to open").as_ptr())
     }
+}
+/// D-pad up + R3, the moment the second of them goes down.
+fn opens(was: u16, now: u16) -> bool {
+    const BOTH: u16 = 0x1 | 0x80;
+    now & BOTH == BOTH && was & BOTH != BOTH
+}
+#[test]
+fn d_pad_up_and_r3_open_the_app_once() {
+    assert!(opens(0x1, 0x81) && opens(0x80, 0x81) && opens(0, 0x81));
+    assert!(!opens(0x81, 0x81) && !opens(0, 0x80) && !opens(0, 0x1) && !opens(0, 0x82));
 }
 fn value(l: &Lua, j: &Json) -> Result<Value> {
     Ok(match j {
@@ -429,7 +439,7 @@ fn run() -> Result<()> {
     let frame: Function = l.globals().get("frame")?;
     let receive: Function = l.globals().get("receive")?;
     unsafe { start() }
-    log("Ready. L1 + R1 + D-pad Up opens it anywhere.");
+    log("Ready. D-pad Up + R3 (or L1 + R1 + D-pad Up) opens it anywhere.");
     let mut prev = Instant::now();
     let mut next_check = prev;
     let mut scene = apple::CarScene::default();
@@ -443,6 +453,7 @@ fn run() -> Result<()> {
     let mut pad_hook = prev;
     let mut pad_tries = 0;
     let mut closing = false;
+    let mut opening = false;
     let mut back_since = None::<Instant>;
     let mut back_done = false;
     let mut volume = None::<f32>; // while the right stick changes it in the radio wheel
@@ -513,12 +524,20 @@ fn run() -> Result<()> {
             }
         }
         let edge = buttons & !pad;
+        // D-pad up + R3 only opens; L1 + R1 + D-pad up also closes.
+        let quick = opens(pad, buttons) && !ACTIVE.load(Relaxed);
+        if quick {
+            opening = true
+        }
+        if buttons & 1 == 0 {
+            opening = false
+        }
         let chord = buttons & 0x301 == 0x301;
-        if chord && pad & 0x301 != 0x301 {
+        if quick || (chord && pad & 0x301 != 0x301) {
             log("Controller shortcut");
             input(210, 1, 0, 0, 0, 0, 0);
         }
-        if !chord {
+        if !chord && !quick {
             for (mask, vk) in [
                 (1, 203),
                 (2, 204),
@@ -560,6 +579,7 @@ fn run() -> Result<()> {
         .into_iter()
         .find(|(_, mask, arrow)| buttons & mask != 0 || ARROWS.load(Relaxed) & arrow != 0)
         .map_or(0, |d| d.0);
+        let dir = if opening { 0 } else { dir }; // D-pad up is still down from the shortcut
         if dir != held.0 || !ACTIVE.load(Relaxed) {
             held = (dir, now, 0.);
         } else if dir != 0 {

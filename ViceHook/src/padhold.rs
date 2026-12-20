@@ -42,6 +42,7 @@ pub fn release() {
 }
 
 // ---- The radio wheel (d-pad left held): with our station on, the right stick pushed sideways is the volume.
+const UP: u32 = 0x40;
 const LEFT: u32 = 0x100;
 const WHEEL_AFTER_MS: u64 = 250; // a tap changes the station without the wheel
 /// GameInputGamepadState: buttons, two triggers, left stick, then the right one; f32 each.
@@ -92,11 +93,11 @@ unsafe fn volume(out: *mut u32, now: u64) {
 }
 
 static R3_KEPT: AtomicBool = AtomicBool::new(false);
-/// R3 does nothing in the app and in our station's wheel, where the stick is the volume and is easily pressed by
+/// R3 with d-pad up is the shortcut that opens the app (lib.rs). It does nothing in the app and in our station's wheel, where the stick is the volume and is easily pressed by
 /// accident. Pressed there, it stays away from the game until it is let go.
 unsafe fn no_r3(out: *mut u32, app: bool, now: u64) {
     let down = *out & R3 != 0;
-    let ours = app || (*out & LEFT != 0 && now < WHEEL_UNTIL.load(Acquire));
+    let ours = app || *out & UP != 0 || (*out & LEFT != 0 && now < WHEEL_UNTIL.load(Acquire));
     let keep = down && (ours || R3_KEPT.load(Relaxed));
     R3_KEPT.store(keep, Relaxed);
     if keep {
@@ -240,6 +241,8 @@ mod tests {
             let was = WHEEL_UNTIL.swap(0, AcqRel);
             assert_eq!(run(R3, false), R3, "driving: the game's");
             assert_eq!(run(LEFT | R3, false), LEFT | R3, "another station's wheel");
+            assert_eq!(run(UP | R3, false), UP, "the shortcut");
+            assert_eq!(run(0, false), 0);
             assert_eq!(run(R3 | 0x1000, true), 0x1000, "in the app");
             assert_eq!(run(R3, false), 0, "still down when the app closed");
             assert_eq!(run(0, false), 0);

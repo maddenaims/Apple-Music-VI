@@ -74,7 +74,9 @@ fn buttons(bluetooth: bool, report: &[u8]) -> Option<u16> {
     if b & 0x80 != 0 {
         x |= 0x8000;
     }
-    x |= ((report.get(at + 1).copied().unwrap_or(0) & 3) as u16) << 8;
+    let b = report.get(at + 1).copied().unwrap_or(0);
+    x |= ((b & 3) as u16) << 8; // L1, R1
+    x |= (b & 0x80) as u16; // R3
     Some(x)
 }
 
@@ -341,6 +343,10 @@ mod tests {
         let mut r = usb(0);
         r[9] = 3;
         assert_eq!(buttons(false, &r), Some(0x301));
+        r[9] = 0x80;
+        assert_eq!(buttons(false, &r), Some(0x81)); // D-pad up + R3
+        r[9] = 0x40;
+        assert_eq!(buttons(false, &r), Some(1)); // not L3
     }
     #[test]
     fn reads_bluetooth_reports_and_ignores_others() {
