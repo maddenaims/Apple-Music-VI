@@ -1,4 +1,4 @@
-# Apple Music VI 1.0
+# Apple Music VI
 
 In-game 3D phone Apple Music app and spatial in-car radio for single-player **GTA VI (Xbox Series build 1.0.2.1)** on PC under **LarpMoreBetter** or **VODKA** with **ViceHook (0.13.0+ / 0.26.0)**.
 
