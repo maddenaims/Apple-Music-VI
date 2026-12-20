@@ -23,6 +23,7 @@ In-game 3D phone Apple Music app and spatial in-car radio for single-player **GT
    - `mods\AppleMusicVI\vi_radio.toml`
    - `mods\scripts\spotify_phone\icon.png`
 4. Open **Apple Music** on Windows (in English, with its sidebar expanded) and launch the game.
+   - **Note:** Occasionally, the Apple Music desktop window may briefly appear or flash in front of the game while the mod reads your library/playlists, starts a station, or toggles Shuffle/Repeat—this is normal, and focus automatically returns to the game right afterward.
 5. Open your in-game phone and select the red music note icon (or hold **L1 + R1 + D-pad Up**). Tune a car radio or earbuds to the **Apple Music** station to hear playback through the game.
 
 ## Controls
