@@ -1,0 +1,23 @@
+# Rust build artifacts
+target/
+ViceHook/target/
+vi_radio/asi/target/
+
+# Local backups, mock caches, and build inputs
+before-*/
+build-inputs/
+ViceHook/mock/
+day-night-preview.png
+new-look-preview.png
+
+# Compiled binaries, logs, and archives (distributed via GitHub Releases)
+*.asi
+*.dll
+*.exe
+*.pdb
+*.lib
+*.exp
+*.zip
+*.bak
+*.log
+*.tsv

@@ -1,0 +1,53 @@
+# Apple Music VI 1.0
+
+In-game 3D phone Apple Music app and spatial in-car radio for single-player **GTA VI (Xbox Series build 1.0.2.1)** on PC under **LarpMoreBetter** or **VODKA** with **ViceHook (0.13.0+ / 0.26.0)**.
+
+## Features
+
+- **3D In-Game Phone App:** Opens directly on the in-game phone screen from the red music note icon (or with **L1 + R1 + D-pad Up** on controller). Automatically switches between light (day) and dark (night) themes with the in-game clock.
+- **3D Spatial In-Car & Earbud Radio:** Routes Apple Music for Windows (`AMPLibraryAgent.exe` / `AppleMusic.exe`) cleanly through the game's radio audio with exterior low-pass filtering when you step out of the car.
+- **In-Game Volume Control:** Adjust live radio volume directly from the Now Playing screen (**Down** from Play/Pause → **Left / Right**, or **+** / **-** on keyboard) with automatic persistence to `vi_radio.toml`.
+- **Working Shuffle & Repeat:** Full **Shuffle On/Off** and **Repeat Off / Repeat All / Repeat Song** controls synced with Apple Music for Windows.
+- **Three-Dots (`...`) Menu & Create Station:** Press **Up** to the `...` button on Now Playing—or press **Space / Y** on any song in your Library, Playlists, or Search results—to start **Create Station ("Go to \<Song\> Radio")**.
+- **iPhone-Style Search:** Filter catalog results by **Top**, **Songs**, **Albums**, and **Artists** (**Left / Right** while browsing results), and open any Album or Artist to browse and play tracks inside the app.
+
+## Install
+
+1. Close the game and runner. Make sure you have **ViceHook 0.13.0 or newer** (recommended: latest [ViceHook](https://github.com/0x000NULL/vicehook/releases/latest)) installed, and disable any other Spotify or `vi_radio` mod.
+2. Download **`AppleMusicVI-1.0.zip`** from the [Releases](../../releases) page.
+3. Extract the `mods` folder into your runner folder (e.g., `LarpMoreBetter\mods` or `VODKA\mods`) so the files sit at:
+   - `mods\AppleMusicVI.asi`
+   - `mods\AppleMusicVI\AppleRadio.dll`
+   - `mods\AppleMusicVI\PhoneDisplay.dll`
+   - `mods\AppleMusicVI\LibraryReader.exe`
+   - `mods\AppleMusicVI\vi_radio.toml`
+   - `mods\scripts\spotify_phone\icon.png`
+4. Open **Apple Music** on Windows (in English, with its sidebar expanded) and launch the game.
+5. Open your in-game phone and select the red music note icon (or hold **L1 + R1 + D-pad Up**). Tune a car radio or earbuds to the **Apple Music** station to hear playback through the game.
+
+## Controls
+
+- **Now Playing:** D-pad / Arrows to navigate, **Cross / Enter** to select, **Up** to `...` (More Options / Create Station), **Down** from Play/Pause to the **Volume** slider (**Left / Right** to adjust, **Cross / Enter** to mute/unmute).
+- **Tabs:** **L1 / R1** switches between **Now Playing**, **Library**, and **Search**.
+- **Search:** Type to search, **Up** from the top keyboard row to enter results, **Left / Right** to switch between **Top / Songs / Albums / Artists**, **Cross / Enter** to play a song or open an album/artist, **Space / Y** for Create Station.
+
+## Building from Source
+
+Requires Rust (MSVC toolchain) and .NET Framework 4 (`csc.exe` on Windows):
+
+```powershell
+# 1. Build LibraryReader.exe
+cd ViceHook
+.\build-reader.ps1
+
+# 2. Build AppleMusicVI.asi (target\release\apple_music_vi.dll -> AppleMusicVI.asi)
+cargo build --release
+
+# 3. Build AppleRadio.dll (target\release\vi_radio.dll -> AppleRadio.dll)
+cd ..\vi_radio\asi
+cargo build --release
+```
+
+## Credits & Licenses
+
+Derived from LimPack's MIT Spotify App Mod and c4k3ss' `vi_radio`, built for 0x000NULL's ViceHook SDK. See `LICENSE` and `THIRD-PARTY-NOTICES.md` for full notices. Apple Music is a trademark of Apple Inc.
