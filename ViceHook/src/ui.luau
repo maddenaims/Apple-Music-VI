@@ -44,6 +44,7 @@ local focus = PLAY
 local sheet: any = nil
 local page: any = nil -- what an album's or artist's page says about itself (type, name, sub, more)
 local trail: { any } = {} -- the screens that led to it, for back
+local from_list = false -- player was opened by playing a song from a list; back returns to it at sel
 local toast = ""
 local toast_left = 0.0
 local poll_left = 0.0
@@ -796,6 +797,7 @@ local function request_audio(): string
 end
 on("apple:played", function()
     loading = false
+    if screen == "results" then from_list = #rows > 0 elseif screen ~= "player" then from_list = false end
     screen, focus, poll_left = "player", PLAY, 0
 end)
 on("apple:state", function(p: any)
@@ -832,7 +834,7 @@ local function set_query(q: string)
 end
 local function type_char(ch: string) if #query < MAX_QUERY then set_query(query .. ch) end end
 local function open_list(kind: string, id: string, name: string)
-    rows, sel, loading, screen = {}, 1, true, "results"
+    rows, sel, loading, screen, from_list = {}, 1, true, "results", false
     list_kind, list_id, list_name, list_total, list_done = kind, id, name, 0, false
     picking, letter, letter_first = false, 1, {}
 end
@@ -858,6 +860,14 @@ local function submit_search()
     go_found = true
     if search_key() ~= asked then ask() end
 end
+local function return_to_list(): boolean
+    if not from_list or #rows == 0 then return false end
+    from_list = false
+    screen, picking, art_for = "results", false, ""
+    sel = math.clamp(sel, 1, #rows)
+    if not list_done then cmd("list", list_kind, list_id) end
+    return true
+end
 -- One step back. The Library is the main page: from there back leaves the app for the phone's home screen.
 local function back()
     if screen == "results" then
@@ -868,27 +878,28 @@ local function back()
             local t = table.remove(trail)
             screen, in_found, picking, loading, page = t.screen, t.in_found, false, false, t.page
             rows, sel, list_kind, list_id, list_name = t.rows, t.sel, t.kind, t.id, t.name
-            list_total, list_done, art_for = t.total, t.done, ""
+            list_total, list_done, art_for, from_list = t.total, t.done, "", t.from_list == true
             index_letters()
             -- it was still being read: its songs no longer came here, so ask again
             if screen == "results" and not list_done then cmd("list", list_kind, list_id) end
         else screen = "library" end
     elseif screen == "search" and in_found then in_found = false
     elseif screen == "library" then visible = false
+    elseif screen == "player" and return_to_list() then return
     else screen = "library" end
 end
 -- An album's or artist's page; back returns to where it was opened. `id` can be empty: it is then found by the song.
 local function open_page(kind: string, id: string, name: string, title: string, artist: string)
     local from = if screen == "player" then "Now Playing" elseif screen == "search" then "Search" else list_name
     table.insert(trail, { screen = screen, in_found = in_found, rows = rows, sel = sel, kind = list_kind, id = list_id,
-        name = list_name, total = list_total, done = list_done, page = page, from = from })
+        name = list_name, total = list_total, done = list_done, page = page, from = from, from_list = from_list })
     local key = kind .. "\31" .. id .. "\31" .. title .. "\31" .. artist
     open_list("catalog", key, name)
     page = { type = kind, name = name, sub = "", more = "" }
     cmd("page", key)
 end
 local function switch_tab(d: number)
-    trail = {}
+    trail, from_list = {}, false
     local at = if screen == "player" then 1 elseif screen == "search" then 3 else 2
     screen = TABS[(at - 1 + d) % 3 + 1][1]
     if screen == "player" then focus = PLAY end
@@ -1142,6 +1153,9 @@ local function handle_player(up, down, left, right, ok)
             step_volume(if right then 5 else -5)
             return
         end
+        if left and (repeats or 0) == 0 and (focus == PREV or focus == SHUFFLE or focus == STAR) and return_to_list() then
+            return
+        end
         if focus == MORE and left then focus = STAR return end
         if focus == STAR and right then focus = MORE return end
         if left and focus ~= STAR and focus ~= PREV and focus ~= SHUFFLE and focus ~= MORE and focus ~= VOL then focus -= 1 end
@@ -1156,7 +1170,7 @@ local function handle_player(up, down, left, right, ok)
         if st.apple and st.title ~= "" then open_sheet(st.title, st.artist or "", "station") else say("Nothing playing") end
     elseif focus == STAR then
         if st.apple and st.title ~= "" then mark(if st.favorite then "unfavorite" else "favorite", st.title, st.artist or "", "now", {}) else say("Nothing playing") end
-    elseif focus == LIST then screen = "library"
+    elseif focus == LIST then from_list = false screen = "library"
     elseif focus == RADIO then
         local done = tune(not st.routed)
         if done == 0 then say("Get in a car or use headphones first")
@@ -1376,7 +1390,7 @@ function frame(dt,focusTile,closed,launch,phoneOpen)
         tileOpen=focusTile or launch or phoneOpen
         opened=clock
         guard=if tileOpen then clock+0.20 else clock
-        screen="player" focus=PLAY poll_left=0 toast_left=0 picking=false in_found=false sheet=nil trail={}
+        screen="player" focus=PLAY poll_left=0 toast_left=0 picking=false in_found=false sheet=nil trail={} from_list=false
     elseif visible and back_held then -- held down: out of the app from any page (the .asi then lets the phone have it)
         visible=false sheet=nil
     elseif visible and hit(250) then

@@ -740,3 +740,79 @@ fn the_radio_wheel_shows_the_volume_for_a_moment() -> Result<()> {
     assert_eq!(run()?, "");
     Ok(())
 }
+
+#[test]
+fn player_returns_to_songlist_position_on_back_or_dpad_left() -> Result<()> {
+    let l = Lua::new();
+    l.load(
+        r#"
+        texts = {}
+        function label(_, _, s) table.insert(texts, s) end
+        function measure(s, f) return #s * f * 0.5 end
+        function image() return true end
+        function tune() return 3 end
+        function stroke() end function box() end function send() end function glass_send() end
+        function shown() local t = table.concat(texts, "|") texts = {} return t end
+    "#,
+    )
+    .exec()?;
+    l.load(include_str!("ui.luau")).exec()?;
+    let frame: Function = l.globals().get("frame")?;
+    let key: Function = l.globals().get("key")?;
+    let receive: Function = l.globals().get("receive")?;
+    let shown: Function = l.globals().get("shown")?;
+    let step = |k: Option<usize>| -> Result<String> {
+        if let Some(code) = k {
+            key.call::<()>(code)?;
+        }
+        let open: bool = frame.call((0.1, false, false, false, false))?;
+        assert!(open);
+        shown.call(())
+    };
+    // Open app directly to Now Playing (not from a list): B goes to Library, D-pad Left stays on Now Playing.
+    key.call::<()>(250)?;
+    let _ = step(None)?;
+    assert!(step(Some(205))?.contains("Not Playing")); // PLAY -> PREV
+    assert!(step(Some(205))?.contains("Not Playing")); // past left edge without a list stays on player
+    assert!(step(Some(196))?.contains("Library")); // B -> Library
+
+    // Open Songs (2nd item in Library) and populate 4 songs.
+    let _ = step(Some(204))?; // DOWN -> Songs
+    let _ = step(Some(195))?; // A -> open Songs
+    let payload = serde_json::json!({
+        "kind": "library",
+        "id": "",
+        "done": true,
+        "total": 4,
+        "items": [
+            {"name": "Alpha", "sub": "A1", "uri": "1", "at": 0},
+            {"name": "Bravo", "sub": "A2", "uri": "2", "at": 1},
+            {"name": "Charlie", "sub": "A3", "uri": "3", "at": 2},
+            {"name": "Delta", "sub": "A4", "uri": "4", "at": 3}
+        ]
+    });
+    receive.call::<()>(("apple:list", value(&l, &payload)?))?;
+
+    // Scroll to song 3 of 4 ("Charlie") and play it.
+    let _ = step(Some(204))?;
+    let s = step(Some(204))?;
+    assert!(s.contains("3 of 4"), "expected 3 of 4, got {s}");
+    let _ = step(Some(195))?; // A -> play Charlie
+    receive.call::<()>(("apple:played", Value::Nil))?;
+    let s = step(None)?;
+    assert!(s.contains("Not Playing"), "expected player screen, got {s}");
+
+    // Circle/B returns straight to the songlist at 3 of 4.
+    let s = step(Some(196))?;
+    assert!(s.contains("3 of 4"), "B should return to 3 of 4, got {s}");
+
+    // Play song 3 again, then press D-pad Left past the left edge (PLAY -> PREV -> back to list).
+    let _ = step(Some(195))?;
+    receive.call::<()>(("apple:played", Value::Nil))?;
+    let _ = step(None)?;
+    let s = step(Some(205))?; // PLAY -> PREV (still on player)
+    assert!(s.contains("Not Playing"), "first Left should stay on player, got {s}");
+    let s = step(Some(205))?; // PREV -> left edge -> back to songlist at 3 of 4
+    assert!(s.contains("3 of 4"), "second Left past edge should return to 3 of 4, got {s}");
+    Ok(())
+}
