@@ -14,39 +14,31 @@ In-game 3D phone Apple Music app and spatial in-car radio for single-player **GT
 - **Go to Album / Go to Artist:** The `...` menu also opens the song's album with all its songs, or the artist's page with their top songs and albums, ready to play.
 - **iPhone-Style Search:** Filter catalog results by **Top**, **Songs**, **Albums**, and **Artists** (**Left / Right** while browsing results), and open any Album or Artist to browse and play tracks inside the app.
 
-## Install (ViceHook)
+## Install
 
-1. Close the game and runner. Make sure you have **ViceHook 0.13.0 or newer** (recommended: latest [ViceHook](https://github.com/0x000NULL/vicehook/releases/latest)) installed, and disable any other Spotify or `vi_radio` mod.
-2. Download the newest **`AppleMusicVI-….zip`** from the [latest release](../../releases/latest).
-3. Extract the `mods` folder into your runner folder (e.g., `LarpMoreBetter\mods` or `VODKA\mods`) so the files sit at:
-   - `mods\AppleMusicVI.asi`
-   - `mods\AppleMusicVI\AppleRadio.dll`
-   - `mods\AppleMusicVI\PhoneDisplay.dll`
-   - `mods\AppleMusicVI\LibraryReader.exe`
-   - `mods\AppleMusicVI\vi_radio.toml`
-   - `mods\scripts\spotify_phone\icon.png`
+Works with both **ViceHook (0.13.0+)** and **VISE (v0.9.1+)** using the same single ZIP.
+
+1. Close the game and runner. Make sure you have either **ViceHook 0.13.0+** or **VISE v0.9.1+** installed, and disable any other Spotify or `vi_radio` mod. (If using **VISE**, do **not** install a separate `mods\ViceHook.dll`—VISE ships its own built-in ViceHook compatibility bridge.)
+2. Download **`AppleMusicVI.zip`** from the [latest release](../../releases/latest).
+3. Extract the contents into your loader's mod folder:
+   - **ViceHook:** extract into `<runner>\mods\` (e.g., `LarpMoreBetter\mods` or `VODKA\mods`)
+   - **VISE:** extract into `<runner>\plugins\` (or `<runner>\bin\plugins\` on LarpMoreBetter, next to `vise_core.dll`)
+
+   Your folder should contain:
+   - `AppleMusicVI.asi`
+   - `AppleMusicVI\AppleRadio.dll`
+   - `AppleMusicVI\PhoneDisplay.dll`
+   - `AppleMusicVI\LibraryReader.exe`
+   - `AppleMusicVI\vi_radio.toml`
+   - `scripts\spotify_phone\icon.png`
 4. Open **Apple Music** on Windows (in English, with its sidebar expanded) and launch the game.
    - **Note:** Occasionally, the Apple Music desktop window may briefly appear or flash in front of the game while the mod reads your library/playlists, starts a station, or toggles Shuffle/Repeat—this is normal, and focus automatically returns to the game right afterward.
 5. Open your in-game phone and select the Apple Music icon (white with a black note) (or hold **D-pad Up** and press **R3**). Tune a car radio or earbuds to the **Apple Music** station to hear playback through the game.
 
-## Install (VISE)
-
-1. Close the game and runner. Make sure you have **VISE v0.9.1 or newer** (recommended: latest [VISE](https://github.com/letilav0/VISE/releases/latest)) installed, and disable any other Spotify or `vi_radio` mod. Do **not** install a separate `mods\ViceHook.dll` alongside VISE—VISE ships its own built-in ViceHook compatibility bridge.
-2. Download **`AppleMusicVI-VISE.zip`** (or the VISE archive from the [latest release](../../releases/latest)).
-3. Extract the `plugins` folder into your runner folder (next to `vise_core.dll` and `xinput1_4.dll`) so the files sit at:
-   - `plugins\AppleMusicVI.asi`
-   - `plugins\AppleMusicVI\AppleRadio.dll`
-   - `plugins\AppleMusicVI\PhoneDisplay.dll`
-   - `plugins\AppleMusicVI\LibraryReader.exe`
-   - `plugins\AppleMusicVI\vi_radio.toml`
-   - `plugins\scripts\spotify_phone\icon.png`
-4. Open **Apple Music** on Windows (in English, with its sidebar expanded) and launch the game.
-5. Open your in-game phone and select the Apple Music icon (or hold **D-pad Up** and press **R3**), and tune a car radio or earbuds to the **Apple Music** station.
-
 ## Update
 
-1. Close the game and download the ZIP for your loader (**ViceHook** or **VISE**) from the [latest release](../../releases/latest).
-2. Extract its `mods` (ViceHook) or `plugins` (VISE) folder over the one in your runner folder and replace the files. To keep your volume and settings, skip `vi_radio.toml`.
+1. Close the game and download the newest **`AppleMusicVI.zip`** from the [latest release](../../releases/latest).
+2. Extract it into your `mods` (ViceHook) or `plugins` (VISE) folder and replace the existing files. To keep your volume and settings, skip `vi_radio.toml`.
 3. Start the game. The first time you open Songs, the app reads your library again, which can take a minute.
 
 ## Controls

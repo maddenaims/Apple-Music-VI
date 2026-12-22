@@ -2,7 +2,7 @@
 #
 #   .\sync.ps1                        show what differs, change nothing
 #   .\sync.ps1 -Pull                  get the newest version from GitHub
-#   .\sync.ps1 -Build                 build, test and make dist\AppleMusicVI.zip + dist\AppleMusicVI-VISE.zip
+#   .\sync.ps1 -Build                 build, test and make dist\AppleMusicVI.zip
 #   .\sync.ps1 -Install               the same, then put it into the runner's mods folder (game closed)
 #   .\sync.ps1 -Install -Vise         the same, then put it into a VISE runner's plugins folder (game closed)
 #   .\sync.ps1 -Push "What changed"   commit everything and send it to GitHub
