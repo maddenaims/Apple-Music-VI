@@ -7,7 +7,7 @@ use windows::Win32::System::Memory::{
     VirtualProtect, VirtualQuery, MEMORY_BASIC_INFORMATION, PAGE_PROTECTION_FLAGS, PAGE_READWRITE,
 };
 
-/// The game image this was checked on, and where it keeps the import.
+/// The game build this was checked on (1.0.2.1, image hash b99f876b74d4a77f), and where it keeps the import.
 const IMAGE: &str = "larp-image-b99f876b74d4a77f.dll";
 const IMPORT_NAME: usize = 0x6798b45; // "GameInput.dll"
 const IMPORT_SLOT: usize = 0x6793f10; // GameInputCreate
@@ -26,8 +26,10 @@ pub static ON: AtomicBool = AtomicBool::new(false);
 
 #[link(name = "kernel32")]
 extern "system" {
+    fn GetCurrentProcess() -> usize;
     fn GetModuleHandleW(name: *const u16) -> usize;
     fn GetModuleHandleExW(flags: u32, addr: *const u16, out: *mut usize) -> i32;
+    fn K32EnumProcessModules(proc: usize, mods: *mut usize, cb: u32, needed: *mut u32) -> i32;
     fn GetTickCount64() -> u64;
 }
 
@@ -137,18 +139,44 @@ unsafe fn q(a: usize) -> usize {
     *(a as *const usize)
 }
 
-/// Ok(true): in place. Ok(false): no pad yet, ask again. Err: not on this launcher.
-pub unsafe fn install() -> Result<bool, &'static str> {
+unsafe fn is_game_image(image: usize) -> bool {
+    image != 0
+        && readable(image + IMPORT_NAME, 14)
+        && std::slice::from_raw_parts((image + IMPORT_NAME) as *const u8, 14) == b"GameInput.dll\0"
+        && readable(image + IMPORT_SLOT, 8)
+}
+
+unsafe fn find_game_image() -> usize {
     let wide: Vec<u16> = IMAGE.encode_utf16().chain([0]).collect();
     let image = GetModuleHandleW(wide.as_ptr());
+    if is_game_image(image) {
+        return image;
+    }
+    let mut mods = [0usize; 1024];
+    let mut needed = 0u32;
+    if K32EnumProcessModules(
+        GetCurrentProcess(),
+        mods.as_mut_ptr(),
+        (mods.len() * std::mem::size_of::<usize>()) as u32,
+        &mut needed,
+    ) == 0
+    {
+        return 0;
+    }
+    let count = (needed as usize / std::mem::size_of::<usize>()).min(mods.len());
+    for &m in &mods[..count] {
+        if is_game_image(m) {
+            return m;
+        }
+    }
+    0
+}
+
+/// Ok(true): in place. Ok(false): no pad yet, ask again. Err: not on this launcher.
+pub unsafe fn install() -> Result<bool, &'static str> {
+    let image = find_game_image();
     if image == 0 {
         return Err("another game image");
-    }
-    if !readable(image + IMPORT_NAME, 14)
-        || std::slice::from_raw_parts((image + IMPORT_NAME) as *const u8, 14) != b"GameInput.dll\0"
-        || !readable(image + IMPORT_SLOT, 8)
-    {
-        return Err("GameInput import not where expected");
     }
     let create = q(image + IMPORT_SLOT);
     if !code(create) {

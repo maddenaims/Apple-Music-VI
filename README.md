@@ -1,6 +1,6 @@
 # Apple Music VI
 
-In-game 3D phone Apple Music app and spatial in-car radio for single-player **GTA VI (Xbox Series build 1.0.2.1)** on PC under **LarpMoreBetter** or **VODKA** with **ViceHook (0.13.0+ / 0.26.0)**.
+In-game 3D phone Apple Music app and spatial in-car radio for single-player **GTA VI (Xbox Series build 1.0.2.1)** on PC under **LarpMoreBetter**, **VODKA**, or other compatible runners with **ViceHook (0.13.0+)** or **VISE (v0.9.1+)**.
 
 ## Features
 
@@ -14,7 +14,7 @@ In-game 3D phone Apple Music app and spatial in-car radio for single-player **GT
 - **Go to Album / Go to Artist:** The `...` menu also opens the song's album with all its songs, or the artist's page with their top songs and albums, ready to play.
 - **iPhone-Style Search:** Filter catalog results by **Top**, **Songs**, **Albums**, and **Artists** (**Left / Right** while browsing results), and open any Album or Artist to browse and play tracks inside the app.
 
-## Install
+## Install (ViceHook)
 
 1. Close the game and runner. Make sure you have **ViceHook 0.13.0 or newer** (recommended: latest [ViceHook](https://github.com/0x000NULL/vicehook/releases/latest)) installed, and disable any other Spotify or `vi_radio` mod.
 2. Download the newest **`AppleMusicVI-….zip`** from the [latest release](../../releases/latest).
@@ -29,10 +29,24 @@ In-game 3D phone Apple Music app and spatial in-car radio for single-player **GT
    - **Note:** Occasionally, the Apple Music desktop window may briefly appear or flash in front of the game while the mod reads your library/playlists, starts a station, or toggles Shuffle/Repeat—this is normal, and focus automatically returns to the game right afterward.
 5. Open your in-game phone and select the Apple Music icon (white with a black note) (or hold **D-pad Up** and press **R3**). Tune a car radio or earbuds to the **Apple Music** station to hear playback through the game.
 
+## Install (VISE)
+
+1. Close the game and runner. Make sure you have **VISE v0.9.1 or newer** (recommended: latest [VISE](https://github.com/letilav0/VISE/releases/latest)) installed, and disable any other Spotify or `vi_radio` mod. Do **not** install a separate `mods\ViceHook.dll` alongside VISE—VISE ships its own built-in ViceHook compatibility bridge.
+2. Download **`AppleMusicVI-VISE.zip`** (or the VISE archive from the [latest release](../../releases/latest)).
+3. Extract the `plugins` folder into your runner folder (next to `vise_core.dll` and `xinput1_4.dll`) so the files sit at:
+   - `plugins\AppleMusicVI.asi`
+   - `plugins\AppleMusicVI\AppleRadio.dll`
+   - `plugins\AppleMusicVI\PhoneDisplay.dll`
+   - `plugins\AppleMusicVI\LibraryReader.exe`
+   - `plugins\AppleMusicVI\vi_radio.toml`
+   - `plugins\scripts\spotify_phone\icon.png`
+4. Open **Apple Music** on Windows (in English, with its sidebar expanded) and launch the game.
+5. Open your in-game phone and select the Apple Music icon (or hold **D-pad Up** and press **R3**), and tune a car radio or earbuds to the **Apple Music** station.
+
 ## Update
 
-1. Close the game and download the ZIP from the [latest release](../../releases/latest).
-2. Extract its `mods` folder over the one in your runner folder and replace the files. To keep your volume and settings, skip `vi_radio.toml`.
+1. Close the game and download the ZIP for your loader (**ViceHook** or **VISE**) from the [latest release](../../releases/latest).
+2. Extract its `mods` (ViceHook) or `plugins` (VISE) folder over the one in your runner folder and replace the files. To keep your volume and settings, skip `vi_radio.toml`.
 3. Start the game. The first time you open Songs, the app reads your library again, which can take a minute.
 
 ## Controls

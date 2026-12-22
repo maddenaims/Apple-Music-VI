@@ -699,6 +699,10 @@ fn run() -> Result<()> {
         unsafe { scriptWait(0) }
     }
 }
+fn is_vise() -> bool {
+    let name: Vec<_> = "vise_core.dll".encode_utf16().chain([0]).collect();
+    unsafe { !GetModuleHandleW(name.as_ptr()).is_null() }
+}
 extern "C" fn main() {
     match std::panic::catch_unwind(run) {
         Ok(Ok(())) => return,
@@ -706,7 +710,12 @@ extern "C" fn main() {
         Err(_) => log("UI stopped"),
     }
     stop();
-    unsafe { showNotification(c("Apple Music VI: check ViceHook.log").as_ptr()) }
+    let msg = if is_vise() {
+        "Apple Music VI: check vise.log"
+    } else {
+        "Apple Music VI: check ViceHook.log"
+    };
+    unsafe { showNotification(c(msg).as_ptr()) }
 }
 
 #[test]

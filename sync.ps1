@@ -2,12 +2,13 @@
 #
 #   .\sync.ps1                        show what differs, change nothing
 #   .\sync.ps1 -Pull                  get the newest version from GitHub
-#   .\sync.ps1 -Build                 build, test and make dist\AppleMusicVI.zip
+#   .\sync.ps1 -Build                 build, test and make dist\AppleMusicVI.zip + dist\AppleMusicVI-VISE.zip
 #   .\sync.ps1 -Install               the same, then put it into the runner's mods folder (game closed)
+#   .\sync.ps1 -Install -Vise         the same, then put it into a VISE runner's plugins folder (game closed)
 #   .\sync.ps1 -Push "What changed"   commit everything and send it to GitHub
 #
-# -Install and -Push can be given together. -Mods names another mods folder than the one found beside this folder.
-param([switch]$Pull, [switch]$Build, [switch]$Install, [string]$Push, [string]$Mods)
+# -Install and -Push can be given together. -Mods names another mods or plugins folder than the one found beside this folder.
+param([switch]$Pull, [switch]$Build, [switch]$Install, [switch]$Vise, [string]$Push, [string]$Mods)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 Set-Location $root
@@ -29,9 +30,17 @@ $parts = @(
     @{ From = 'ViceHook\assets\icon.png'; To = 'scripts\spotify_phone\icon.png' }
 )
 if (-not $Mods) {
-    $Mods = Get-ChildItem (Split-Path $root) -Directory -Filter 'LarpMoreBetter*' |
-        ForEach-Object { Join-Path $_.FullName 'mods' } |
-        Where-Object { Test-Path (Join-Path $_ 'AppleMusicVI.asi') } | Select-Object -First 1
+    if ($Vise) {
+        $Mods = Get-ChildItem (Split-Path $root) -Directory |
+            Where-Object { Test-Path (Join-Path $_.FullName 'vise_core.dll') } |
+            ForEach-Object { Join-Path $_.FullName 'plugins' } | Select-Object -First 1
+    } else {
+        $Mods = Get-ChildItem (Split-Path $root) -Directory -Filter 'LarpMoreBetter*' |
+            ForEach-Object { Join-Path $_.FullName 'mods' } |
+            Where-Object { Test-Path (Join-Path $_ 'AppleMusicVI.asi') } | Select-Object -First 1
+    }
+} elseif ($Vise -and (Test-Path (Join-Path $Mods 'vise_core.dll'))) {
+    $Mods = Join-Path $Mods 'plugins'
 }
 
 function Get-Ahead {

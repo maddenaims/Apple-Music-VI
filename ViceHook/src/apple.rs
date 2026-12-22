@@ -304,11 +304,45 @@ pub fn beat() {
     }
 }
 
+fn resolve_scripts_dir(candidates: &[PathBuf]) -> PathBuf {
+    for dir in candidates {
+        let direct = dir.join("AppleMusicVI");
+        if direct.is_dir() {
+            return direct;
+        }
+        let under_plugins = dir.join("plugins").join("AppleMusicVI");
+        if under_plugins.is_dir() {
+            return under_plugins;
+        }
+    }
+    candidates
+        .last()
+        .cloned()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("AppleMusicVI")
+}
+
+unsafe fn module_dir(name: &str) -> Option<PathBuf> {
+    let wide: Vec<_> = name.encode_utf16().chain([0]).collect();
+    let h = GetModuleHandleW(wide.as_ptr());
+    if h.is_null() {
+        return None;
+    }
+    let mut path = [0u16; 2048];
+    let n = GetModuleFileNameW(h, path.as_mut_ptr(), path.len() as u32) as usize;
+    if n == 0 {
+        return None;
+    }
+    let mut dir = PathBuf::from(String::from_utf16_lossy(&path[..n]));
+    dir.pop();
+    Some(dir)
+}
+
 pub fn scripts_dir() -> PathBuf {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
     DIR.get_or_init(|| unsafe {
-        let mut path = [0u16; 2048];
-        // Prefer the folder next to AppleMusicVI.asi itself (works even when ViceHook.dll sits in a parent folder).
+        let mut candidates = Vec::new();
+        // Prefer the folder next to AppleMusicVI.asi itself (works in both ViceHook mods/ and VISE plugins/).
         let mut self_h = 0usize;
         if crate::GetModuleHandleExW(
             4 | 2, // GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT
@@ -317,28 +351,59 @@ pub fn scripts_dir() -> PathBuf {
         ) != 0
             && self_h != 0
         {
+            let mut path = [0u16; 2048];
             let n = GetModuleFileNameW(self_h as *mut c_void, path.as_mut_ptr(), path.len() as u32) as usize;
             if n > 0 {
                 let mut dir = PathBuf::from(String::from_utf16_lossy(&path[..n]));
                 dir.pop();
-                let candidate = dir.join("AppleMusicVI");
-                if candidate.is_dir() {
-                    return candidate;
-                }
+                candidates.push(dir);
             }
         }
-        let name: Vec<_> = "ViceHook.dll".encode_utf16().chain([0]).collect();
-        let h = GetModuleHandleW(name.as_ptr());
-        let n = GetModuleFileNameW(h, path.as_mut_ptr(), path.len() as u32) as usize;
-        let mut dir = PathBuf::from(String::from_utf16_lossy(&path[..n]));
-        dir.pop();
-        dir.join("AppleMusicVI")
+        if let Some(dir) = module_dir("vise_core.dll") {
+            candidates.push(dir);
+        }
+        if let Some(dir) = module_dir("ViceHook.dll") {
+            candidates.push(dir);
+        }
+        resolve_scripts_dir(&candidates)
     })
     .clone()
 }
 
 pub fn picture_dir() -> PathBuf {
     scripts_dir().parent().unwrap().join("scripts")
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::*;
+
+    #[test]
+    fn resolves_both_vicehook_and_vise_layouts() {
+        let base = std::env::temp_dir().join(format!("amvi_paths_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let vise_plugins = base.join("vise_runner").join("plugins").join("AppleMusicVI");
+        let vh_mods = base.join("vh_runner").join("mods").join("AppleMusicVI");
+        std::fs::create_dir_all(&vise_plugins).unwrap();
+        std::fs::create_dir_all(&vh_mods).unwrap();
+
+        // Direct plugin folder (VISE plugins/AppleMusicVI.asi)
+        assert_eq!(
+            resolve_scripts_dir(&[base.join("vise_runner").join("plugins")]),
+            vise_plugins
+        );
+        // Fallback via runner root (vise_core.dll / ViceHook.dll in runner root)
+        assert_eq!(
+            resolve_scripts_dir(&[base.join("vise_runner")]),
+            vise_plugins
+        );
+        // ViceHook mods/ layout
+        assert_eq!(
+            resolve_scripts_dir(&[base.join("vh_runner").join("mods")]),
+            vh_mods
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }
 
 // Script thread only. ViceHook entities occupy two cells, and vectors pack x/y then z.
